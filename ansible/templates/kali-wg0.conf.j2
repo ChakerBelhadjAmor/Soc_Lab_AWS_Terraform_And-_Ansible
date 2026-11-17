@@ -1,0 +1,14 @@
+# WireGuard client config for the physical attacker machine (generated).
+# Paste the private key you generated on THIS machine (the file named
+# "privatekey"). It is never sent to AWS and must never be committed.
+[Interface]
+Address    = {{ wg_tunnel_cidr.split('/')[0].rsplit('.', 1)[0] }}.2/{{ wg_tunnel_cidr.split('/')[1] }}
+PrivateKey = REPLACE_WITH_YOUR_PRIVATE_KEY
+
+# Only the monitored subnet is routed through the tunnel (no default route,
+# no access to the SOC management subnet).
+[Peer]
+PublicKey           = {{ gateway_wg_public_key }}
+Endpoint            = {{ gateway_public_ip }}:{{ wg_port }}
+AllowedIPs          = {{ monitored_subnet_cidr }}
+PersistentKeepalive = 25

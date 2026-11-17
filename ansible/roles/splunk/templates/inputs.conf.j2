@@ -1,0 +1,12 @@
+# Managed by Ansible
+# Receiver: TLS 1.2 + MANDATORY client certificate, and only the forwarder
+# identities listed in sslCommonNameToCheck are accepted.
+[splunktcp-ssl:{{ splunk_receiver_port }}]
+disabled = 0
+
+[SSL]
+serverCert = /opt/splunk/etc/auth/lab/splunk-server.pem
+sslPassword =
+requireClientCert = true
+sslVersions = tls1.2
+sslCommonNameToCheck = uf-gateway.{{ lab_domain }},uf-wazuh.{{ lab_domain }}

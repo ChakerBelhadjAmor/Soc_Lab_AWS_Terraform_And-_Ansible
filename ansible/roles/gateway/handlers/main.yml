@@ -1,0 +1,16 @@
+---
+- name: Netplan apply
+  ansible.builtin.command: netplan apply
+
+- name: Reload sysctl
+  ansible.builtin.command: sysctl --system
+
+- name: Restart wireguard
+  ansible.builtin.service:
+    name: wg-quick@wg0
+    state: restarted
+
+- name: Reload nftables
+  ansible.builtin.service:
+    name: nftables
+    state: reloaded

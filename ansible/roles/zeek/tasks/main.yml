@@ -1,0 +1,85 @@
+---
+- name: Zeek repository key
+  ansible.builtin.get_url:
+    url: "https://download.opensuse.org/repositories/security:zeek/{{ zeek_repo_series }}/Release.key"
+    dest: /etc/apt/keyrings/zeek.asc
+    mode: "0644"
+
+- name: Zeek repository
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/zeek.asc] http://download.opensuse.org/repositories/security:/zeek/{{ zeek_repo_series }}/ /"
+    filename: zeek
+    state: present
+
+- name: Install Zeek
+  ansible.builtin.apt:
+    name: "{{ zeek_package }}"
+    state: present
+    update_cache: true
+
+- name: node.cfg (standalone, monitored interface)
+  ansible.builtin.copy:
+    dest: /opt/zeek/etc/node.cfg
+    content: |
+      [zeek]
+      type=standalone
+      host=localhost
+      interface={{ iface_mon }}
+    mode: "0644"
+  notify: Redeploy zeek
+
+- name: networks.cfg
+  ansible.builtin.copy:
+    dest: /opt/zeek/etc/networks.cfg
+    content: |
+      {{ vpc_cidr }}    Lab VPC
+    mode: "0644"
+  notify: Redeploy zeek
+
+- name: Site policy (JSON logs, scan and SSH brute-force detection)
+  ansible.builtin.copy:
+    src: lab.zeek
+    dest: /opt/zeek/share/zeek/site/lab.zeek
+    mode: "0644"
+  notify: Redeploy zeek
+
+- name: Load the lab policy from local.zeek
+  ansible.builtin.lineinfile:
+    path: /opt/zeek/share/zeek/site/local.zeek
+    line: "@load ./lab"
+    regexp: '^@load \./lab$'
+  notify: Redeploy zeek
+
+- name: systemd unit (deploy on boot)
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/zeek.service
+    content: |
+      [Unit]
+      Description=Zeek (zeekctl)
+      After=network-online.target
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/opt/zeek/bin/zeekctl deploy
+      ExecStop=/opt/zeek/bin/zeekctl stop
+
+      [Install]
+      WantedBy=multi-user.target
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Flush handlers before enabling the service
+  ansible.builtin.meta: flush_handlers
+
+- name: Zeek enabled and started
+  ansible.builtin.service:
+    name: zeek
+    state: started
+    enabled: true
+
+- name: zeekctl cron (restart crashed workers, rotate logs)
+  ansible.builtin.cron:
+    name: zeekctl cron
+    minute: "*/5"
+    job: /opt/zeek/bin/zeekctl cron

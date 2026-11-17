@@ -1,0 +1,26 @@
+---
+- name: Base packages
+  ansible.builtin.apt:
+    name: [chrony, acl, curl, gnupg, ca-certificates, jq, tcpdump, unzip, net-tools, ethtool]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Use UTC everywhere (log correlation across hosts)
+  ansible.builtin.command: timedatectl set-timezone UTC
+  changed_when: false
+
+# Amazon Time Sync Service is link-local: reachable even with egress disabled.
+- name: Chrony source = Amazon Time Sync Service
+  ansible.builtin.copy:
+    dest: /etc/chrony/sources.d/aws.sources
+    content: |
+      server 169.254.169.123 prefer iburst minpoll 4 maxpoll 4
+    mode: "0644"
+  notify: Restart chrony
+
+- name: Chrony enabled
+  ansible.builtin.service:
+    name: chrony
+    state: started
+    enabled: true

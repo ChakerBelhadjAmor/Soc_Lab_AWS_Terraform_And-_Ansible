@@ -1,0 +1,8 @@
+# Managed by Ansible
+{% for m in uf_monitors %}
+[monitor://{{ m.path }}]
+index = {{ m.index }}
+sourcetype = {{ m.sourcetype }}
+disabled = 0
+
+{% endfor %}

@@ -1,0 +1,5 @@
+---
+- name: Restart forwarder
+  ansible.builtin.systemd:
+    name: SplunkForwarder
+    state: restarted

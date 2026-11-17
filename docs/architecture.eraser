@@ -1,0 +1,87 @@
+title SOC Lab on AWS
+direction right
+colorMode pastel
+styleMode shadow
+typeface clean
+
+// ---------- Outside AWS ----------
+Analyst Workstation [icon: monitor, color: gray] {
+  Terraform and Ansible [icon: terminal]
+  Browser [icon: chrome]
+}
+
+Physical Kali [icon: laptop, color: red] {
+  Attack tools [icon: crosshair, label: "nmap, hydra, nikto, sqlmap, hping3"]
+  WireGuard client [icon: lock, label: "wg0 10.99.0.2"]
+}
+
+// ---------- AWS ----------
+AWS VPC 192.168.0.0/16 [icon: aws-vpc, color: orange] {
+
+  Edge subnet 192.168.1.0/24 [color: yellow] {
+    Gateway and NIDS [icon: aws-ec2, color: green] {
+      WireGuard server [icon: lock, label: "UDP 51820, wg0 10.99.0.1"]
+      nftables NAT and forwarding [icon: shield]
+      Suricata [icon: eye, label: "signatures, eve.json"]
+      Zeek [icon: search, label: "metadata, JSON logs"]
+      UF gateway [icon: upload, label: "Splunk UF, client cert uf-gateway"]
+    }
+  }
+
+  Monitored subnet 192.168.10.0/24 [color: red] {
+    Target server [icon: aws-ec2, color: red] {
+      Apache and DVWA [icon: globe, label: "80"]
+      OpenSSH [icon: key, label: "22, weak account"]
+      Wazuh agent [icon: shield-check, label: "FIM, auth.log, apache"]
+    }
+  }
+
+  Management subnet 192.168.20.0/24 [color: blue] {
+    Wazuh host [icon: aws-ec2, color: purple] {
+      Wazuh manager [icon: shield, label: "1514/1515, enrolment password"]
+      UF wazuh [icon: upload, label: "Splunk UF, client cert uf-wazuh"]
+    }
+    Splunk [icon: aws-ec2, color: lightblue] {
+      Receiver [icon: database, label: "9997 TLS 1.2 mutual"]
+      Indexes [icon: database, label: "nids_suricata, nids_zeek, hids_wazuh"]
+      Splunk Web [icon: bar-chart, label: "8000 HTTPS"]
+      REST API [icon: api, label: "8089 HTTPS"]
+    }
+    Grafana [icon: aws-ec2, color: orange] {
+      Grafana UI [icon: bar-chart, label: "3000 HTTPS"]
+      Infinity datasource [icon: plug, label: "svc_grafana read-only"]
+    }
+  }
+}
+
+// ---------- Flows ----------
+// Attack path (the only inbound port from the internet for the attacker)
+WireGuard client > WireGuard server: UDP 51820 from attacker IP only
+Attack tools > WireGuard client: scans, brute force, web attacks
+WireGuard server > nftables NAT and forwarding: decrypted traffic
+nftables NAT and forwarding > Target server: forwarded to monitored subnet only
+Target server > nftables NAT and forwarding: replies via VPC route 10.99.0.0/24
+
+// NIDS taps the forwarded traffic
+nftables NAT and forwarding > Suricata: copy of traffic
+nftables NAT and forwarding > Zeek: copy of traffic
+Suricata > UF gateway: eve.json
+Zeek > UF gateway: conn, dns, http, ssh, notice logs
+
+// HIDS
+Wazuh agent > Wazuh manager: 1514/1515 TCP encrypted
+Wazuh manager > UF wazuh: alerts.json
+
+// Pipeline to SIEM (mutual TLS)
+UF gateway > Receiver: 9997 TLS + client cert
+UF wazuh > Receiver: 9997 TLS + client cert
+Receiver > Indexes: index
+
+// Dashboards
+Infinity datasource > REST API: 8089 HTTPS
+Grafana UI > Infinity datasource: panels
+
+// Operator access (SSH jump host and port-forwards, your IP only)
+Terraform and Ansible > Gateway and NIDS: SSH 22 from operator IP, jump host
+Browser > Splunk Web: ssh -L 8000 via gateway
+Browser > Grafana UI: ssh -L 3000 via gateway

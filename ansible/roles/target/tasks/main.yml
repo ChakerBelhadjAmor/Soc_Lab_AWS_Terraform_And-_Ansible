@@ -1,0 +1,73 @@
+---
+# Deliberately vulnerable target. It has no public IP and is reachable only
+# from the WireGuard tunnel (security group + gateway firewall).
+
+- name: Packages (Apache, PHP, MariaDB, SSH)
+  ansible.builtin.apt:
+    name: [apache2, php, libapache2-mod-php, php-mysqli, php-gd, mariadb-server, git, openssh-server, python3-pymysql]
+    state: present
+    update_cache: true
+
+- name: Services enabled
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop: [apache2, mariadb]
+
+# --- DVWA ------------------------------------------------------------------
+- name: Fetch DVWA
+  ansible.builtin.git:
+    repo: "{{ dvwa_repo }}"
+    dest: /var/www/html/dvwa
+    version: master
+    depth: 1
+
+- name: DVWA configuration
+  ansible.builtin.template:
+    src: config.inc.php.j2
+    dest: /var/www/html/dvwa/config/config.inc.php
+    owner: www-data
+    group: www-data
+    mode: "0640"
+
+- name: Writable directories for DVWA
+  ansible.builtin.file:
+    path: "/var/www/html/dvwa/{{ item }}"
+    state: directory
+    owner: www-data
+    group: www-data
+    recurse: true
+  loop: [hackable/uploads, config]
+
+- name: DVWA database and user
+  ansible.builtin.shell:
+    cmd: |
+      mysql -e "CREATE DATABASE IF NOT EXISTS dvwa;
+                CREATE USER IF NOT EXISTS 'dvwa'@'127.0.0.1' IDENTIFIED BY '{{ dvwa_db_password }}';
+                CREATE USER IF NOT EXISTS 'dvwa'@'localhost' IDENTIFIED BY '{{ dvwa_db_password }}';
+                GRANT ALL ON dvwa.* TO 'dvwa'@'127.0.0.1';
+                GRANT ALL ON dvwa.* TO 'dvwa'@'localhost';
+                FLUSH PRIVILEGES;"
+    executable: /bin/bash
+  changed_when: false
+  no_log: true
+
+# --- SSH with a weak account (brute-force scenario S2) ---------------------
+- name: Weak lab account
+  ansible.builtin.user:
+    name: "{{ target_weak_user }}"
+    password: "{{ target_weak_password | password_hash('sha512', 'labsalt') }}"
+    shell: /bin/bash
+    create_home: true
+  no_log: true
+
+# Loaded before 50-cloud-init.conf (first value wins in sshd_config).
+- name: Allow SSH password authentication (intentional, lab only)
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/01-lab-passwords.conf
+    content: |
+      PasswordAuthentication yes
+    mode: "0644"
+    validate: sshd -t -f %s
+  notify: Restart ssh

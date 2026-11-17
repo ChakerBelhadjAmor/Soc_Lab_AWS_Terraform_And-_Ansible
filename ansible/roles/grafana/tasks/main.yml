@@ -1,0 +1,141 @@
+---
+- name: Grafana repository key
+  ansible.builtin.get_url:
+    url: https://apt.grafana.com/gpg.key
+    dest: /etc/apt/keyrings/grafana.asc
+    mode: "0644"
+
+- name: Grafana repository
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/grafana.asc] https://apt.grafana.com stable main"
+    filename: grafana
+    state: present
+
+- name: Install Grafana (OSS)
+  ansible.builtin.apt:
+    name: grafana
+    state: present
+    update_cache: true
+
+# Splunk has no free native Grafana connector: the Infinity data source
+# queries the Splunk REST API (8089) instead.
+- name: Install the Infinity data source plugin
+  ansible.builtin.command:
+    cmd: grafana cli --homepath /usr/share/grafana --pluginsDir /var/lib/grafana/plugins plugins install yesoreyeram-infinity-datasource
+    creates: /var/lib/grafana/plugins/yesoreyeram-infinity-datasource
+  notify: Restart grafana
+
+- name: Plugin files readable by the grafana user
+  ansible.builtin.file:
+    path: /var/lib/grafana/plugins
+    state: directory
+    owner: grafana
+    group: grafana
+    recurse: true
+
+- name: TLS material
+  ansible.builtin.copy:
+    src: "{{ pki_dir }}/{{ item.src }}"
+    dest: "/etc/grafana/{{ item.dest }}"
+    owner: root
+    group: grafana
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: grafana.crt, dest: grafana.crt, mode: "0644" }
+    - { src: grafana.key, dest: grafana.key, mode: "0640" }
+    - { src: ca.crt, dest: lab-ca.crt, mode: "0644" }
+  loop_control:
+    label: "{{ item.dest }}"
+  notify: Restart grafana
+
+- name: grafana.ini (HTTPS, no sign-up, non-default admin name)
+  ansible.builtin.template:
+    src: grafana.ini.j2
+    dest: /etc/grafana/grafana.ini
+    owner: root
+    group: grafana
+    mode: "0640"
+  no_log: true
+  notify: Restart grafana
+
+- name: Splunk data source (provisioned)
+  ansible.builtin.template:
+    src: datasource-splunk.yaml.j2
+    dest: /etc/grafana/provisioning/datasources/splunk.yaml
+    owner: root
+    group: grafana
+    mode: "0640"
+  no_log: true
+  notify: Restart grafana
+
+- name: Grafana running
+  ansible.builtin.service:
+    name: grafana-server
+    state: started
+    enabled: true
+
+- name: Apply pending config changes
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for Grafana (HTTPS)
+  ansible.builtin.uri:
+    url: https://127.0.0.1:3000/api/health
+    validate_certs: false # loopback; certificate is issued for the lab hostname
+  register: grafana_health
+  until: grafana_health.status == 200
+  retries: 30
+  delay: 5
+
+- name: Create role-based users (no shared admin)
+  ansible.builtin.uri:
+    url: https://127.0.0.1:3000/api/admin/users
+    method: POST
+    user: "{{ grafana_admin_user }}"
+    password: "{{ grafana_admin_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    body_format: json
+    body:
+      name: "{{ item.name }}"
+      login: "{{ item.name }}"
+      email: "{{ item.name }}@{{ lab_domain }}"
+      password: "{{ item.password }}"
+    status_code: [200, 412] # 412 = already exists
+  loop:
+    - { name: "{{ grafana_analyst_user }}", password: "{{ grafana_analyst_password }}", role: Editor }
+    - { name: "{{ grafana_viewer_user }}", password: "{{ grafana_viewer_password }}", role: Viewer }
+  loop_control:
+    label: "{{ item.name }} ({{ item.role }})"
+  no_log: true
+
+- name: Look up the new users
+  ansible.builtin.uri:
+    url: "https://127.0.0.1:3000/api/users/lookup?loginOrEmail={{ item.name }}"
+    user: "{{ grafana_admin_user }}"
+    password: "{{ grafana_admin_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    return_content: true
+  register: grafana_user_ids
+  loop:
+    - { name: "{{ grafana_analyst_user }}", role: Editor }
+    - { name: "{{ grafana_viewer_user }}", role: Viewer }
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+- name: Assign organisation roles (Editor for the analyst, Viewer for read-only)
+  ansible.builtin.uri:
+    url: "https://127.0.0.1:3000/api/org/users/{{ item.json.id }}"
+    method: PATCH
+    user: "{{ grafana_admin_user }}"
+    password: "{{ grafana_admin_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    body_format: json
+    body:
+      role: "{{ item.item.role }}"
+  loop: "{{ grafana_user_ids.results }}"
+  loop_control:
+    label: "{{ item.item.name }} -> {{ item.item.role }}"
+  no_log: true

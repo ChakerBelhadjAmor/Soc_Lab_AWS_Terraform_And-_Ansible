@@ -1,0 +1,25 @@
+# Managed by Ansible. Secondary ENIs: DHCP for the address only (no default
+# route, the primary interface keeps it). Offloads are disabled on the
+# monitored interface so Suricata/Zeek see real packets, not coalesced ones.
+network:
+  version: 2
+  ethernets:
+    lab-monitored:
+      match:
+        macaddress: "{{ gateway_mon_mac }}"
+      dhcp4: true
+      dhcp4-overrides:
+        use-routes: false
+        use-dns: false
+      receive-offload: false
+      generic-receive-offload: false
+      large-receive-offload: false
+      tcp-segmentation-offload: false
+      generic-segmentation-offload: false
+    lab-mgmt:
+      match:
+        macaddress: "{{ gateway_mgmt_mac }}"
+      dhcp4: true
+      dhcp4-overrides:
+        use-routes: false
+        use-dns: false

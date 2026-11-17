@@ -1,0 +1,21 @@
+# Managed by Ansible: search-time JSON field extraction + timestamps
+[suricata:eve]
+KV_MODE = json
+SHOULD_LINEMERGE = false
+TIME_PREFIX = "timestamp":"
+TIME_FORMAT = %Y-%m-%dT%H:%M:%S.%6N%z
+MAX_TIMESTAMP_LOOKAHEAD = 40
+
+[zeek:json]
+KV_MODE = json
+SHOULD_LINEMERGE = false
+TIME_PREFIX = "ts":
+TIME_FORMAT = %s.%6N
+MAX_TIMESTAMP_LOOKAHEAD = 20
+
+[wazuh:alerts]
+KV_MODE = json
+SHOULD_LINEMERGE = false
+TIME_PREFIX = "timestamp":"
+TIME_FORMAT = %Y-%m-%dT%H:%M:%S.%3N%z
+MAX_TIMESTAMP_LOOKAHEAD = 40

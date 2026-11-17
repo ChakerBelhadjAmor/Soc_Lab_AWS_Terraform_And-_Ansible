@@ -1,0 +1,9 @@
+# Managed by Ansible
+{% for idx in splunk_indexes %}
+[{{ idx }}]
+homePath   = $SPLUNK_DB/{{ idx }}/db
+coldPath   = $SPLUNK_DB/{{ idx }}/colddb
+thawedPath = $SPLUNK_DB/{{ idx }}/thaweddb
+frozenTimePeriodInSecs = 2592000
+
+{% endfor %}

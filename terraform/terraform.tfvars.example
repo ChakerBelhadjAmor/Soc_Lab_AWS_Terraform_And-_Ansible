@@ -1,0 +1,17 @@
+# Copy to terraform.tfvars (gitignored) and fill in YOUR values.
+# The addresses below are documentation placeholders (RFC 5737), not real hosts.
+
+region = "eu-west-1"
+
+# Your public IP as /32.  curl -s https://checkip.amazonaws.com
+operator_cidr = "203.0.113.10/32"
+
+# Public IP of the physical attacker machine (omit to reuse operator_cidr).
+# attacker_cidr = "198.51.100.20/32"
+
+# Dedicated lab key:  ssh-keygen -t ed25519 -f ~/.ssh/soc-lab -C soc-lab
+ssh_public_key_path = "~/.ssh/soc-lab.pub"
+
+# On the attacker machine:  wg genkey | tee privatekey | wg pubkey
+# Paste the PUBLIC key only (44 characters).
+kali_wg_public_key = "REPLACE_WITH_44_CHAR_WIREGUARD_PUBLIC_KEY="

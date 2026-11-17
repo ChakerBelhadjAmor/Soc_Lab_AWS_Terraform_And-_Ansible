@@ -1,0 +1,14 @@
+# Managed by Ansible: TLS 1.2, server verified against the lab CA, and this
+# forwarder authenticates with its own client certificate (mutual TLS).
+[tcpout]
+defaultGroup = lab_splunk
+
+[tcpout:lab_splunk]
+server = {{ splunk_ip }}:{{ splunk_receiver_port }}
+useSSL = true
+clientCert = /opt/splunkforwarder/etc/auth/lab/client.pem
+sslPassword =
+sslRootCAPath = /opt/splunkforwarder/etc/auth/lab/ca.crt
+sslVerifyServerCert = true
+sslCommonNameToCheck = splunk.{{ lab_domain }}
+sslVersions = tls1.2

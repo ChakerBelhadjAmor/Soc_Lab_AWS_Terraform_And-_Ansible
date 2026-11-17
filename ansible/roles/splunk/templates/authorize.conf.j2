@@ -1,0 +1,15 @@
+# Managed by Ansible: least-privilege roles
+# soc_analyst : search + schedule alerts, SOC indexes only
+# grafana_svc : search only (service account used by Grafana), SOC indexes only
+[role_soc_analyst]
+importRoles = user
+srchIndexesAllowed = {{ splunk_indexes | join(';') }}
+srchIndexesDefault = {{ splunk_indexes | join(';') }}
+schedule_search = enabled
+list_storage_passwords = disabled
+
+[role_grafana_svc]
+importRoles = user
+srchIndexesAllowed = {{ splunk_indexes | join(';') }}
+srchIndexesDefault = {{ splunk_indexes | join(';') }}
+srchMaxTime = 5m

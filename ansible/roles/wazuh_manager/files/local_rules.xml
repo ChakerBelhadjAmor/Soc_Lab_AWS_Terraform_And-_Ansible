@@ -1,0 +1,17 @@
+<!-- Local rules. IDs 100000-109999 are reserved for custom rules.
+     Test every rule with:  /var/ossec/bin/wazuh-logtest
+     Assignment: write at least two rules here.
+
+  Example skeleton (uncomment and adapt):
+
+  <group name="local,syslog,">
+    <rule id="100001" level="10">
+      <if_sid>5710</if_sid>
+      <match>Failed password for victim</match>
+      <description>Failed SSH login against the lab account</description>
+      <mitre><id>T1110</id></mitre>
+    </rule>
+  </group>
+-->
+<group name="local,">
+</group>

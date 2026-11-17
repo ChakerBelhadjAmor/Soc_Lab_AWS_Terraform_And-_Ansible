@@ -1,0 +1,12 @@
+---
+# Generated automatically by scripts/gen-secrets.sh -> vault.yml (gitignored).
+# Never commit real values.
+splunk_admin_password: CHANGE_ME
+splunk_analyst_password: CHANGE_ME
+splunk_grafana_password: CHANGE_ME
+splunk_uf_admin_password: CHANGE_ME
+grafana_admin_password: CHANGE_ME
+grafana_analyst_password: CHANGE_ME
+grafana_viewer_password: CHANGE_ME
+wazuh_authd_password: CHANGE_ME
+dvwa_db_password: CHANGE_ME

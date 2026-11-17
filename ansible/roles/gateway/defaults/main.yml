@@ -1,0 +1,5 @@
+---
+# Assumes a /24 tunnel range: gateway = .1, attacker = .2
+wg_gateway_ip: "{{ wg_tunnel_cidr.split('/')[0].rsplit('.', 1)[0] }}.1"
+wg_attacker_ip: "{{ wg_tunnel_cidr.split('/')[0].rsplit('.', 1)[0] }}.2"
+wg_prefix: "{{ wg_tunnel_cidr.split('/')[1] }}"

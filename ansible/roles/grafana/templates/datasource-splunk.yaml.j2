@@ -1,0 +1,22 @@
+# Managed by Ansible. Infinity data source -> Splunk REST API over TLS.
+# Authenticates as the read-only "grafana_svc" Splunk role, never as admin.
+# Check field names against the Infinity plugin docs if you upgrade it.
+apiVersion: 1
+datasources:
+  - name: Splunk
+    uid: splunk-rest
+    type: yesoreyeram-infinity-datasource
+    access: proxy
+    isDefault: true
+    basicAuth: true
+    basicAuthUser: {{ splunk_grafana_user }}
+    jsonData:
+      auth_method: basicAuth
+      allowedHosts:
+        - https://{{ splunk_ip }}:8089
+      tlsAuthWithCACert: true
+      serverName: splunk.{{ lab_domain }}
+    secureJsonData:
+      basicAuthPassword: "{{ splunk_grafana_password }}"
+      tlsCACert: |
+{{ lookup('ansible.builtin.file', pki_dir ~ '/ca.crt') | indent(8, true) }}

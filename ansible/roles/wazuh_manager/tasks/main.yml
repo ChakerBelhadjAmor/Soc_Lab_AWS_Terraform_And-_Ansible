@@ -1,0 +1,59 @@
+---
+- name: Wazuh repository key
+  ansible.builtin.get_url:
+    url: https://packages.wazuh.com/key/GPG-KEY-WAZUH
+    dest: /usr/share/keyrings/wazuh.asc
+    mode: "0644"
+
+- name: Wazuh repository
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/usr/share/keyrings/wazuh.asc] https://packages.wazuh.com/{{ wazuh_repo_path }}/apt/ stable main"
+    filename: wazuh
+    state: present
+
+# Only the manager: Splunk is the SIEM, so no Wazuh indexer/dashboard.
+- name: Install Wazuh manager
+  ansible.builtin.apt:
+    name: "{{ 'wazuh-manager=' ~ wazuh_package_version if wazuh_package_version | length > 0 else 'wazuh-manager' }}"
+    state: present
+    update_cache: true
+
+- name: Agent enrolment requires a password
+  ansible.builtin.replace:
+    path: /var/ossec/etc/ossec.conf
+    regexp: '<use_password>no</use_password>'
+    replace: '<use_password>yes</use_password>'
+  notify: Restart wazuh-manager
+
+- name: Enrolment password
+  ansible.builtin.copy:
+    dest: /var/ossec/etc/authd.pass
+    content: "{{ wazuh_authd_password }}"
+    owner: root
+    group: wazuh
+    mode: "0640"
+  no_log: true
+  notify: Restart wazuh-manager
+
+- name: Central agent configuration (FIM, auth log, Apache log)
+  ansible.builtin.copy:
+    src: agent.conf
+    dest: /var/ossec/etc/shared/default/agent.conf
+    owner: wazuh
+    group: wazuh
+    mode: "0660"
+
+- name: Local rules (add yours here, test with wazuh-logtest)
+  ansible.builtin.copy:
+    src: local_rules.xml
+    dest: /var/ossec/etc/rules/local_rules.xml
+    owner: wazuh
+    group: wazuh
+    mode: "0660"
+  notify: Restart wazuh-manager
+
+- name: Wazuh manager running
+  ansible.builtin.service:
+    name: wazuh-manager
+    state: started
+    enabled: true

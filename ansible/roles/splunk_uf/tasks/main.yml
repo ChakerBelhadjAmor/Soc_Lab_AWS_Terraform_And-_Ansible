@@ -1,0 +1,114 @@
+---
+- name: Download the Universal Forwarder package
+  ansible.builtin.get_url:
+    url: "{{ splunk_uf_deb_url }}"
+    dest: /opt/splunk-uf.deb
+    mode: "0644"
+
+- name: Install the Universal Forwarder
+  ansible.builtin.apt:
+    deb: /opt/splunk-uf.deb
+    state: present
+
+- name: Seed the forwarder local admin (before first start)
+  ansible.builtin.copy:
+    dest: /opt/splunkforwarder/etc/system/local/user-seed.conf
+    content: |
+      [user_info]
+      USERNAME = uf_local_admin
+      PASSWORD = {{ splunk_uf_admin_password }}
+    owner: splunkfwd
+    group: splunkfwd
+    mode: "0600"
+    force: false
+  no_log: true
+
+- name: TLS material directory
+  ansible.builtin.file:
+    path: /opt/splunkforwarder/etc/auth/lab
+    state: directory
+    owner: splunkfwd
+    group: splunkfwd
+    mode: "0750"
+
+- name: CA certificate
+  ansible.builtin.copy:
+    src: "{{ pki_dir }}/ca.crt"
+    dest: /opt/splunkforwarder/etc/auth/lab/ca.crt
+    owner: splunkfwd
+    group: splunkfwd
+    mode: "0644"
+
+- name: Client certificate + key (cert, key, CA in one PEM)
+  ansible.builtin.copy:
+    dest: /opt/splunkforwarder/etc/auth/lab/client.pem
+    content: |
+      {{ lookup('ansible.builtin.file', pki_dir ~ '/' ~ uf_cert_name ~ '.crt') }}
+      {{ lookup('ansible.builtin.file', pki_dir ~ '/' ~ uf_cert_name ~ '.key') }}
+      {{ lookup('ansible.builtin.file', pki_dir ~ '/ca.crt') }}
+    owner: splunkfwd
+    group: splunkfwd
+    mode: "0600"
+  no_log: true
+
+- name: Forwarder configuration
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/opt/splunkforwarder/etc/system/local/{{ item }}"
+    owner: splunkfwd
+    group: splunkfwd
+    mode: "0640"
+  loop: [outputs.conf, inputs.conf, server.conf]
+  notify: Restart forwarder
+
+# Read access to the log sources without running the forwarder as root.
+- name: Group membership for log access
+  ansible.builtin.user:
+    name: splunkfwd
+    groups: "{{ uf_extra_groups }}"
+    append: true
+  when: uf_extra_groups | length > 0
+  notify: Restart forwarder
+
+- name: ACLs for log directories (existing and future files)
+  ansible.posix.acl:
+    path: "{{ item }}"
+    entity: splunkfwd
+    etype: user
+    permissions: rX
+    recursive: true
+    state: present
+  loop: "{{ uf_acl_paths }}"
+
+- name: Default ACLs so new/rotated logs stay readable
+  ansible.posix.acl:
+    path: "{{ item }}"
+    entity: splunkfwd
+    etype: user
+    permissions: rX
+    default: true
+    state: present
+  loop: "{{ uf_acl_paths }}"
+
+- name: First start (as splunkfwd) - accepts the license
+  ansible.builtin.command:
+    cmd: su -s /bin/sh splunkfwd -c "/opt/splunkforwarder/bin/splunk start --accept-license --answer-yes --no-prompt"
+    creates: /opt/splunkforwarder/etc/auth/splunk.secret
+  register: uf_first_start
+
+- name: Stop the manually started forwarder before switching to systemd
+  ansible.builtin.command:
+    cmd: su -s /bin/sh splunkfwd -c "/opt/splunkforwarder/bin/splunk stop"
+  when: uf_first_start is changed
+
+- name: Enable boot-start under systemd
+  ansible.builtin.command:
+    cmd: /opt/splunkforwarder/bin/splunk enable boot-start -systemd-managed 1 -user splunkfwd --accept-license --answer-yes --no-prompt
+    creates: /etc/systemd/system/SplunkForwarder.service
+
+- name: Forwarder service
+  ansible.builtin.systemd:
+    name: SplunkForwarder
+    state: started
+    enabled: true
+    daemon_reload: true

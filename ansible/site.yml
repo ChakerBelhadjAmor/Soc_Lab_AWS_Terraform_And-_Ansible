@@ -1,0 +1,101 @@
+---
+# Order matters: PKI first (local), then base OS, then the telemetry pipeline
+# from the sink (Splunk) outwards to the sources.
+
+- name: Preflight checks and local PKI
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  tags: [always]
+  pre_tasks:
+    - name: Required variables are set
+      ansible.builtin.assert:
+        that:
+          - splunk_deb_url | length > 0
+          - splunk_uf_deb_url | length > 0
+          - splunk_admin_password is defined
+          - splunk_analyst_password is defined
+          - splunk_grafana_password is defined
+          - splunk_uf_admin_password is defined
+          - grafana_admin_password is defined
+          - grafana_analyst_password is defined
+          - grafana_viewer_password is defined
+          - wazuh_authd_password is defined
+          - dvwa_db_password is defined
+          - kali_wg_public_key | length == 44
+        fail_msg: >-
+          Missing variables. Run scripts/gen-secrets.sh, set splunk_deb_url and
+          splunk_uf_deb_url (see group_vars/all/main.yml) and re-run terraform apply
+          so the inventory contains kali_wg_public_key.
+        quiet: true
+  roles:
+    - pki
+
+- name: Base configuration (time sync, packages)
+  hosts: all
+  become: true
+  roles:
+    - common
+
+- name: Splunk (SIEM)
+  hosts: splunk
+  become: true
+  roles:
+    - splunk
+
+- name: Gateway / NIDS (WireGuard, NAT, Suricata, Zeek, forwarder)
+  hosts: gateway
+  become: true
+  roles:
+    - gateway
+    - suricata
+    - zeek
+    - role: splunk_uf
+      vars:
+        uf_cert_name: uf-gateway
+        uf_monitors:
+          - { path: /var/log/suricata/eve.json, index: nids_suricata, sourcetype: "suricata:eve" }
+          - { path: /opt/zeek/logs/current/*.log, index: nids_zeek, sourcetype: "zeek:json" }
+        uf_acl_paths: [/var/log/suricata, /opt/zeek/logs]
+        uf_extra_groups: []
+
+- name: Wazuh manager
+  hosts: wazuh
+  become: true
+  roles:
+    - wazuh_manager
+    - role: splunk_uf
+      vars:
+        uf_cert_name: uf-wazuh
+        uf_monitors:
+          - { path: /var/ossec/logs/alerts/alerts.json, index: hids_wazuh, sourcetype: "wazuh:alerts" }
+        uf_acl_paths: []
+        uf_extra_groups: [wazuh]
+
+- name: Target server (DVWA, SSH) and Wazuh agent
+  hosts: target
+  become: true
+  roles:
+    - target
+    - wazuh_agent
+
+- name: Grafana
+  hosts: grafana
+  become: true
+  roles:
+    - grafana
+
+- name: Render the attacker (Kali) WireGuard client config
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Write artifacts/kali-wg0.conf
+      ansible.builtin.template:
+        src: kali-wg0.conf.j2
+        dest: "{{ playbook_dir }}/artifacts/kali-wg0.conf"
+        mode: "0600"
+      vars:
+        gateway_wg_public_key: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/artifacts/gateway.pub') | trim }}"

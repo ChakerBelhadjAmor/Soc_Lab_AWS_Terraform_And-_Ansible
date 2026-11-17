@@ -1,0 +1,29 @@
+#!/usr/sbin/nft -f
+# Managed by Ansible
+flush ruleset
+
+define wan = "{{ iface_edge }}"
+
+table inet lab_filter {
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+
+    ct state invalid drop
+    ct state established,related accept
+
+    # Attacker tunnel -> monitored subnet ONLY. The management subnet
+    # (Wazuh, Splunk, Grafana) is unreachable from the tunnel.
+    iifname "wg0" ip daddr {{ monitored_subnet_cidr }} accept
+
+    # Private subnets -> internet, for package installation. The VPC routes
+    # for this path are removed by the lockdown (egress_enabled=false).
+    ip saddr { {{ monitored_subnet_cidr }}, {{ mgmt_subnet_cidr }} } oifname $wan accept
+  }
+}
+
+table ip lab_nat {
+  chain postrouting {
+    type nat hook postrouting priority 100; policy accept;
+    ip saddr { {{ monitored_subnet_cidr }}, {{ mgmt_subnet_cidr }} } oifname $wan masquerade
+  }
+}

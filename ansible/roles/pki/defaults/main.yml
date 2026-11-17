@@ -1,0 +1,15 @@
+---
+pki_certs:
+  - name: splunk
+    cn: "splunk.{{ lab_domain }}"
+    san: ["DNS:splunk.{{ lab_domain }}", "IP:{{ splunk_ip }}"]
+  - name: grafana
+    cn: "grafana.{{ lab_domain }}"
+    san: ["DNS:grafana.{{ lab_domain }}", "IP:{{ grafana_ip }}"]
+  # One client certificate per forwarder: Splunk accepts only these CNs.
+  - name: uf-gateway
+    cn: "uf-gateway.{{ lab_domain }}"
+    san: ["DNS:uf-gateway.{{ lab_domain }}"]
+  - name: uf-wazuh
+    cn: "uf-wazuh.{{ lab_domain }}"
+    san: ["DNS:uf-wazuh.{{ lab_domain }}"]

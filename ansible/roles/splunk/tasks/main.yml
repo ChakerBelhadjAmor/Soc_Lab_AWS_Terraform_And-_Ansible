@@ -1,0 +1,132 @@
+---
+- name: Download Splunk Enterprise package
+  ansible.builtin.get_url:
+    url: "{{ splunk_deb_url }}"
+    dest: /opt/splunk-enterprise.deb
+    mode: "0644"
+
+- name: Install Splunk Enterprise
+  ansible.builtin.apt:
+    deb: /opt/splunk-enterprise.deb
+    state: present
+
+# The admin account is created from user-seed.conf with a NON-default name,
+# so there is no well-known "admin" user.
+- name: Seed the Splunk admin account (before first start)
+  ansible.builtin.copy:
+    dest: /opt/splunk/etc/system/local/user-seed.conf
+    content: |
+      [user_info]
+      USERNAME = {{ splunk_admin_user }}
+      PASSWORD = {{ splunk_admin_password }}
+    owner: splunk
+    group: splunk
+    mode: "0600"
+  no_log: true
+  args:
+    force: false
+
+- name: TLS material directory
+  ansible.builtin.file:
+    path: /opt/splunk/etc/auth/lab
+    state: directory
+    owner: splunk
+    group: splunk
+    mode: "0750"
+
+- name: CA certificate
+  ansible.builtin.copy:
+    src: "{{ pki_dir }}/ca.crt"
+    dest: /opt/splunk/etc/auth/lab/ca.crt
+    owner: splunk
+    group: splunk
+    mode: "0644"
+
+- name: Server certificate and key (separate files for Splunk Web)
+  ansible.builtin.copy:
+    src: "{{ pki_dir }}/{{ item.src }}"
+    dest: "/opt/splunk/etc/auth/lab/{{ item.dest }}"
+    owner: splunk
+    group: splunk
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: splunk.crt, dest: splunk.crt, mode: "0644" }
+    - { src: splunk.key, dest: splunk.key, mode: "0600" }
+  loop_control:
+    label: "{{ item.dest }}"
+
+- name: Combined PEM (cert + key + CA) for splunktcp-ssl and the management port
+  ansible.builtin.copy:
+    dest: /opt/splunk/etc/auth/lab/splunk-server.pem
+    content: |
+      {{ lookup('ansible.builtin.file', pki_dir ~ '/splunk.crt') }}
+      {{ lookup('ansible.builtin.file', pki_dir ~ '/splunk.key') }}
+      {{ lookup('ansible.builtin.file', pki_dir ~ '/ca.crt') }}
+    owner: splunk
+    group: splunk
+    mode: "0600"
+  no_log: true
+
+- name: Configuration files
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/opt/splunk/etc/system/local/{{ item }}"
+    owner: splunk
+    group: splunk
+    mode: "0640"
+  loop: [indexes.conf, inputs.conf, server.conf, web.conf, authorize.conf, props.conf]
+  notify: Restart splunk
+
+- name: First start (as the splunk user) - accepts the license
+  ansible.builtin.command:
+    cmd: su -s /bin/sh splunk -c "/opt/splunk/bin/splunk start --accept-license --answer-yes --no-prompt"
+    creates: /opt/splunk/etc/auth/splunk.secret
+  register: splunk_first_start
+
+- name: Stop the manually started instance before switching to systemd
+  ansible.builtin.command:
+    cmd: su -s /bin/sh splunk -c "/opt/splunk/bin/splunk stop"
+  when: splunk_first_start is changed
+
+- name: Enable boot-start under systemd
+  ansible.builtin.command:
+    cmd: /opt/splunk/bin/splunk enable boot-start -systemd-managed 1 -user splunk --accept-license --answer-yes --no-prompt
+    creates: /etc/systemd/system/Splunkd.service
+
+- name: Splunk service
+  ansible.builtin.systemd:
+    name: Splunkd
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Apply pending config changes
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for the management port (TLS)
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 8089
+    timeout: 300
+
+- name: Create role-based users (no shared admin)
+  ansible.builtin.uri:
+    url: https://127.0.0.1:8089/services/authentication/users
+    method: POST
+    user: "{{ splunk_admin_user }}"
+    password: "{{ splunk_admin_password }}"
+    force_basic_auth: true
+    validate_certs: false # loopback only; the certificate is issued for the lab hostname
+    body_format: form-urlencoded
+    body:
+      name: "{{ item.name }}"
+      password: "{{ item.password }}"
+      roles: "{{ item.role }}"
+      output_mode: json
+    status_code: [201, 409] # 409 = already exists
+  loop:
+    - { name: "{{ splunk_analyst_user }}", password: "{{ splunk_analyst_password }}", role: soc_analyst }
+    - { name: "{{ splunk_grafana_user }}", password: "{{ splunk_grafana_password }}", role: grafana_svc }
+  loop_control:
+    label: "{{ item.name }} ({{ item.role }})"
+  no_log: true

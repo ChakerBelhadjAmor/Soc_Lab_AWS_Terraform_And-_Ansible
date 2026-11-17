@@ -1,0 +1,88 @@
+# ---------------------------------------------------------------
+# Never commit: secrets, state, generated files, course documents
+# ---------------------------------------------------------------
+
+# Terraform state and local variable values (contain IPs, resource IDs)
+**/.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+*.tfvars
+*.tfvars.json
+!terraform.tfvars.example
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+tfplan
+*.tfplan
+
+# Ansible generated files (inventory holds the public IP, artifacts hold keys/certs)
+ansible/inventory/hosts.yml
+ansible/artifacts/*
+!ansible/artifacts/.gitkeep
+ansible/group_vars/all/vault.yml
+ansible/group_vars/all/zz-local.yml
+*.retry
+
+# Keys, certificates, credentials
+*.pem
+*.key
+*.crt
+*.csr
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+*.pub
+!ansible/roles/**/files/*.pub
+privatekey
+publickey
+*.priv
+wg*.conf
+!ansible/roles/gateway/templates/*.j2
+.env
+.env.*
+*.env
+*.secret
+*.secrets
+credentials*
+*credentials*.csv
+accessKeys.csv
+rootkey.csv
+*.ovpn
+*.tfvars.backup
+.aws/
+credentials
+*.vault-pass
+.vault_pass*
+
+# Course documents, plans and personal notes (never publish)
+*.pdf
+*.doc
+*.docx
+*.odt
+*.rtf
+*.ppt
+*.pptx
+*.odp
+*.xls
+*.xlsx
+docs/private/
+plans/
+notes/
+private/
+cahier*
+Cahier*
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+.claude/
+CLAUDE.md

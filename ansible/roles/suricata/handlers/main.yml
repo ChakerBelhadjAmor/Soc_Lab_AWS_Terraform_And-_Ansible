@@ -1,0 +1,9 @@
+---
+- name: Update rules and restart suricata
+  ansible.builtin.command: suricata-update
+  notify: Restart suricata
+
+- name: Restart suricata
+  ansible.builtin.service:
+    name: suricata
+    state: restarted

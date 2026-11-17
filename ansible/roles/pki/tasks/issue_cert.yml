@@ -1,0 +1,25 @@
+---
+- name: "{{ item.name }} private key"
+  community.crypto.openssl_privatekey:
+    path: "{{ pki_dir }}/{{ item.name }}.key"
+    size: 2048
+    mode: "0600"
+
+- name: "{{ item.name }} CSR"
+  community.crypto.openssl_csr_pipe:
+    privatekey_path: "{{ pki_dir }}/{{ item.name }}.key"
+    common_name: "{{ item.cn }}"
+    subject_alt_name: "{{ item.san }}"
+    key_usage: [digitalSignature, keyEncipherment]
+    extended_key_usage: [serverAuth, clientAuth]
+  register: leaf_csr
+
+- name: "{{ item.name }} certificate (signed by the lab CA, 1 year)"
+  community.crypto.x509_certificate:
+    path: "{{ pki_dir }}/{{ item.name }}.crt"
+    csr_content: "{{ leaf_csr.csr }}"
+    provider: ownca
+    ownca_path: "{{ pki_dir }}/ca.crt"
+    ownca_privatekey_path: "{{ pki_dir }}/ca.key"
+    ownca_not_after: "+365d"
+    mode: "0644"

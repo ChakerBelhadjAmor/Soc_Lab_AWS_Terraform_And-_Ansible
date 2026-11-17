@@ -1,0 +1,10 @@
+# Managed by Ansible
+[Interface]
+Address    = {{ wg_gateway_ip }}/{{ wg_prefix }}
+ListenPort = {{ wg_port }}
+PrivateKey = {{ wg_private_key }}
+
+# Attacker machine: may only use its own tunnel address.
+[Peer]
+PublicKey  = {{ kali_wg_public_key }}
+AllowedIPs = {{ wg_attacker_ip }}/32

@@ -1,0 +1,7 @@
+---
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Redeploy zeek
+  ansible.builtin.command: /opt/zeek/bin/zeekctl deploy

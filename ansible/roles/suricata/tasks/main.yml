@@ -1,0 +1,59 @@
+---
+- name: PPA prerequisites
+  ansible.builtin.apt:
+    name: software-properties-common
+    state: present
+
+- name: OISF stable PPA
+  ansible.builtin.apt_repository:
+    repo: ppa:oisf/suricata-stable
+    state: present
+
+- name: Install Suricata
+  ansible.builtin.apt:
+    name: suricata
+    state: present
+    update_cache: true
+
+- name: HOME_NET (VPC range only; the attacker tunnel is EXTERNAL_NET)
+  ansible.builtin.replace:
+    path: /etc/suricata/suricata.yaml
+    regexp: '^(\s+)HOME_NET:.*$'
+    replace: '\1HOME_NET: "[{{ suricata_home_net }}]"'
+  notify: Restart suricata
+
+- name: Capture interface = monitored ENI of the gateway
+  ansible.builtin.replace:
+    path: /etc/suricata/suricata.yaml
+    regexp: '^(\s*- interface:\s*)eth0\s*$'
+    replace: '\1{{ iface_mon }}'
+  notify: Restart suricata
+
+- name: Local rules directory
+  ansible.builtin.file:
+    path: /etc/suricata/rules
+    state: directory
+    mode: "0755"
+
+- name: Custom lab rules (merged by suricata-update)
+  ansible.builtin.copy:
+    src: local.rules
+    dest: /etc/suricata/rules/local.rules
+    mode: "0644"
+  notify: Update rules and restart suricata
+
+- name: Fetch Emerging Threats Open rules
+  ansible.builtin.command: suricata-update
+  register: suricata_update
+  changed_when: "'Loaded' in suricata_update.stdout or 'Wrote' in suricata_update.stdout"
+  notify: Restart suricata
+
+- name: Validate configuration
+  ansible.builtin.command: suricata -T -c /etc/suricata/suricata.yaml -v
+  changed_when: false
+
+- name: Suricata running
+  ansible.builtin.service:
+    name: suricata
+    state: started
+    enabled: true
