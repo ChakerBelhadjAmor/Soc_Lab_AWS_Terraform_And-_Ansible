@@ -115,7 +115,9 @@ The lab applies zero-trust ideas wherever they are cheap to apply:
    internet-facing ports are UDP 51820 (attacker IP only) and SSH 22 on the
    gateway (your IP only). Peers are keyed, the tunnel is split (it routes the
    monitored subnet only, so the attacker cannot reach Wazuh, Splunk or
-   Grafana), and private keys are generated on each endpoint and never enter
+   Grafana). The gateway also runs a default-drop host firewall (nftables
+   `input` chain): from the tunnel it answers only ping, so the attacker cannot
+   reach the gateway's own SSH or other services. Private keys are generated on each endpoint and never enter
    Terraform state or this repository.
 
 Not covered: SSO/MFA, device-posture checks, per-request authorization between
