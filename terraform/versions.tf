@@ -2,9 +2,9 @@ terraform {
   required_version = ">= 1.5.0"
 
   required_providers {
-    aws = {
-      source  = "hashicorp/aws"
-      version = "~> 5.0"
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "~> 4.0"
     }
     local = {
       source  = "hashicorp/local"
@@ -13,13 +13,9 @@ terraform {
   }
 }
 
-provider "aws" {
-  region = var.region
+provider "azurerm" {
+  features {}
 
-  default_tags {
-    tags = {
-      Project   = var.project_name
-      ManagedBy = "terraform"
-    }
-  }
+  # Uses the identity already signed in via `az login` (see README). No
+  # client secret or service-principal file is read or stored here.
 }

@@ -1,7 +1,7 @@
 # Copy to terraform.tfvars (gitignored) and fill in YOUR values.
 # The addresses below are documentation placeholders (RFC 5737), not real hosts.
 
-region = "eu-west-1"
+location = "westeurope"
 
 # Your public IP as /32.  curl -s https://checkip.amazonaws.com
 operator_cidr = "203.0.113.10/32"
@@ -11,8 +11,10 @@ ssh_public_key_path = "~/.ssh/soc-lab.pub"
 
 # ---------------------------------------------------------------------------
 # Optional: attacker VM image. Default = Ubuntu 24.04 + Kali tools via apt.
-# For the real Kali image: subscribe once in the AWS Marketplace, then
-# attacker_ami = "ami-xxxxxxxxxxxxxxxxx"
+# For the real Kali image: find it in Azure Marketplace, accept its legal
+# terms once with `az vm image terms accept --urn <publisher:offer:sku:version>`,
+# then:
+# attacker_image_id = "/subscriptions/<sub-id>/resourceGroups/.../providers/Microsoft.Compute/images/..."
 # attacker_ssh_user = "kali"
 # ---------------------------------------------------------------------------
 

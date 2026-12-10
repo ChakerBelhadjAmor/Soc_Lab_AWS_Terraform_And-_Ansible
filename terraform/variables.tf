@@ -1,7 +1,7 @@
-variable "region" {
-  description = "AWS region."
+variable "location" {
+  description = "Azure region."
   type        = string
-  default     = "eu-west-1"
+  default     = "westeurope"
 }
 
 variable "project_name" {
@@ -14,7 +14,7 @@ variable "project_name" {
 # Access control: who may reach the lab from the internet
 # ---------------------------------------------------------------------------
 variable "operator_cidr" {
-  description = "Public IP (as a /32) of the machine running Terraform/Ansible. Only this address may SSH to the gateway. Get it with: curl -s https://checkip.amazonaws.com"
+  description = "Public IP (as a /32) of the machine running Terraform/Ansible. Only this address may SSH to the gateway. Get it with: curl -s https://checkip.amazonaws.com (or any \"what is my ip\" site; this has nothing to do with AWS, it is just a convenient public endpoint)."
   type        = string
 
   validation {
@@ -35,13 +35,13 @@ variable "attacker_cidr" {
 }
 
 variable "ssh_public_key_path" {
-  description = "Path to the SSH public key installed on all instances (dedicated lab key recommended)."
+  description = "Path to the SSH public key installed on all VMs (dedicated lab key recommended)."
   type        = string
   default     = "~/.ssh/soc-lab.pub"
 }
 
 variable "enable_wireguard" {
-  description = "false (default) = the only attacker is the attacker VM inside the VPC. true = ALSO accept a physical attacker machine through a WireGuard tunnel (requires kali_wg_public_key)."
+  description = "false (default) = the only attacker is the attacker VM inside the VNet. true = ALSO accept a physical attacker machine through a WireGuard tunnel (requires kali_wg_public_key)."
   type        = bool
   default     = false
 }
@@ -60,7 +60,7 @@ variable "kali_wg_public_key" {
 # ---------------------------------------------------------------------------
 # Network plan
 # ---------------------------------------------------------------------------
-variable "vpc_cidr" {
+variable "vnet_cidr" {
   type    = string
   default = "192.168.0.0/16"
 }
@@ -103,17 +103,23 @@ variable "wg_port" {
 
 # ---------------------------------------------------------------------------
 # Sizing
+#
+# The gateway needs a VM size that supports at least 3 NICs (it has one per
+# subnet it touches: edge, monitored, attacker). Confirm with:
+#   az vm list-skus --location <location> --size Standard_D4s_v3 --resource-type virtualMachines \
+#     --query "[].capabilities[?name=='MaxNetworkInterfaces']" -o table
+# before resizing it. Splunk needs >= 8 GB RAM, Wazuh Manager and the NIDS >= 4 GB.
 # ---------------------------------------------------------------------------
-variable "instance_types" {
-  description = "EC2 instance type per role. Splunk needs >= 8 GB RAM, Wazuh Manager and the NIDS >= 4 GB."
+variable "vm_sizes" {
+  description = "Azure VM size per role."
   type        = map(string)
   default = {
-    gateway  = "t3.medium" # NAT + Suricata + Zeek (4 GB); t3.medium allows 3 network interfaces, which is exactly what the gateway uses
-    attacker = "t3.small"
-    target   = "t3.small"
-    wazuh    = "t3.medium"
-    splunk   = "t3.large"
-    grafana  = "t3.small"
+    gateway  = "Standard_D4s_v3" # 4 vCPU / 16 GB; supports >= 3 NICs
+    attacker = "Standard_B2s"    # 2 vCPU / 4 GB
+    target   = "Standard_B2s"
+    wazuh    = "Standard_B2s"
+    splunk   = "Standard_D2s_v3" # 2 vCPU / 8 GB
+    grafana  = "Standard_B2s"
   }
 }
 
@@ -132,14 +138,14 @@ variable "root_volume_gb" {
 # ---------------------------------------------------------------------------
 # Attacker VM image
 # ---------------------------------------------------------------------------
-variable "attacker_ami" {
-  description = "AMI of the attacker VM. null (default) = Ubuntu 24.04 with the Kali tools installed from apt by Ansible. To use the real Kali Linux image, subscribe to it once in the AWS Marketplace, then set its AMI id here and attacker_ssh_user = \"kali\"."
+variable "attacker_image_id" {
+  description = "Azure Resource Manager image ID of the attacker VM. null (default) = Ubuntu 24.04 with the Kali tools installed from apt by Ansible. To use the real Kali Linux image, find it in Azure Marketplace (search \"Kali Linux\", accept its terms with `az vm image terms accept`), then set its image ID here and attacker_ssh_user = \"kali\"."
   type        = string
   default     = null
 }
 
 variable "attacker_ssh_user" {
-  description = "SSH user of the attacker AMI (ubuntu for the default image, kali for the Kali Marketplace image)."
+  description = "SSH admin username of the attacker image (ubuntu for the default image, kali for the Kali Marketplace image)."
   type        = string
   default     = "ubuntu"
 }
@@ -148,7 +154,7 @@ variable "attacker_ssh_user" {
 # Lockdown switch
 # ---------------------------------------------------------------------------
 variable "egress_enabled" {
-  description = "true  = private hosts can reach the internet through the gateway (needed to install packages). false = lab fully isolated, including the attacker VM (use for attack tests)."
+  description = "true  = private hosts can reach the internet through the gateway (needed to install packages). false = lab fully isolated, including the attacker VM (use for attack tests). Unlike a route you simply remove, Azure subnets get direct internet access by default, so this toggle always installs an explicit route (via the gateway, or a None/blackhole route when locked down)."
   type        = bool
   default     = true
 }

@@ -1,11 +1,5 @@
-data "aws_availability_zones" "available" {
-  state = "available"
-}
-
 locals {
-  az = data.aws_availability_zones.available.names[0]
-
-  # Fixed addressing plan (AWS reserves .0-.3 of every subnet).
+  # Fixed addressing plan (Azure reserves the first 4 addresses of every subnet).
   ips = {
     gateway_edge = cidrhost(var.edge_subnet_cidr, 11)
     gateway_mon  = cidrhost(var.monitored_subnet_cidr, 11)
@@ -18,17 +12,16 @@ locals {
   }
 }
 
-resource "aws_vpc" "lab" {
-  cidr_block           = var.vpc_cidr
-  enable_dns_support   = true
-  enable_dns_hostnames = false
-
-  tags = { Name = "${var.project_name}-vpc" }
+resource "azurerm_resource_group" "lab" {
+  name     = "${var.project_name}-rg"
+  location = var.location
 }
 
-resource "aws_internet_gateway" "lab" {
-  vpc_id = aws_vpc.lab.id
-  tags   = { Name = "${var.project_name}-igw" }
+resource "azurerm_virtual_network" "lab" {
+  name                = "${var.project_name}-vnet"
+  resource_group_name = azurerm_resource_group.lab.name
+  location            = azurerm_resource_group.lab.location
+  address_space       = [var.vnet_cidr]
 }
 
 # ---------------------------------------------------------------------------
@@ -38,141 +31,141 @@ resource "aws_internet_gateway" "lab" {
 #   monitored : private, target server (all attack traffic crosses the NIDS)
 #   mgmt      : private, SOC components (Wazuh, Splunk, Grafana)
 # ---------------------------------------------------------------------------
-resource "aws_subnet" "edge" {
-  vpc_id                  = aws_vpc.lab.id
-  cidr_block              = var.edge_subnet_cidr
-  availability_zone       = local.az
-  map_public_ip_on_launch = false
-  tags                    = { Name = "${var.project_name}-edge" }
+resource "azurerm_subnet" "edge" {
+  name                 = "${var.project_name}-edge"
+  resource_group_name  = azurerm_resource_group.lab.name
+  virtual_network_name = azurerm_virtual_network.lab.name
+  address_prefixes     = [var.edge_subnet_cidr]
 }
 
-resource "aws_subnet" "attacker" {
-  vpc_id            = aws_vpc.lab.id
-  cidr_block        = var.attacker_subnet_cidr
-  availability_zone = local.az
-  tags              = { Name = "${var.project_name}-attacker" }
+resource "azurerm_subnet" "attacker" {
+  name                 = "${var.project_name}-attacker"
+  resource_group_name  = azurerm_resource_group.lab.name
+  virtual_network_name = azurerm_virtual_network.lab.name
+  address_prefixes     = [var.attacker_subnet_cidr]
 }
 
-resource "aws_subnet" "monitored" {
-  vpc_id            = aws_vpc.lab.id
-  cidr_block        = var.monitored_subnet_cidr
-  availability_zone = local.az
-  tags              = { Name = "${var.project_name}-monitored" }
+resource "azurerm_subnet" "monitored" {
+  name                 = "${var.project_name}-monitored"
+  resource_group_name  = azurerm_resource_group.lab.name
+  virtual_network_name = azurerm_virtual_network.lab.name
+  address_prefixes     = [var.monitored_subnet_cidr]
 }
 
-resource "aws_subnet" "mgmt" {
-  vpc_id            = aws_vpc.lab.id
-  cidr_block        = var.mgmt_subnet_cidr
-  availability_zone = local.az
-  tags              = { Name = "${var.project_name}-mgmt" }
+resource "azurerm_subnet" "mgmt" {
+  name                 = "${var.project_name}-mgmt"
+  resource_group_name  = azurerm_resource_group.lab.name
+  virtual_network_name = azurerm_virtual_network.lab.name
+  address_prefixes     = [var.mgmt_subnet_cidr]
 }
 
 # ---------------------------------------------------------------------------
-# Route tables
+# Route tables (UDRs)
+#
+# Azure gives every subnet direct internet access and VNet-wide reachability
+# by default (unlike AWS, there is no "no route = no access" starting point),
+# so every non-edge subnet gets an EXPLICIT route table here: it is what
+# forces attacker <-> target traffic through the gateway's sensors, and what
+# the egress_enabled lockdown switch actually toggles (a real route to the
+# gateway, or an explicit None/blackhole route - never Azure's implicit
+# default).
 # ---------------------------------------------------------------------------
-resource "aws_route_table" "edge" {
-  vpc_id = aws_vpc.lab.id
-  tags   = { Name = "${var.project_name}-edge" }
+
+resource "azurerm_route_table" "attacker" {
+  name                = "${var.project_name}-attacker"
+  resource_group_name = azurerm_resource_group.lab.name
+  location            = azurerm_resource_group.lab.location
 }
 
-resource "aws_route" "edge_default" {
-  route_table_id         = aws_route_table.edge.id
-  destination_cidr_block = "0.0.0.0/0"
-  gateway_id             = aws_internet_gateway.lab.id
+resource "azurerm_route" "attacker_to_monitored" {
+  name                   = "to-monitored-via-gateway"
+  resource_group_name    = azurerm_resource_group.lab.name
+  route_table_name       = azurerm_route_table.attacker.name
+  address_prefix         = var.monitored_subnet_cidr
+  next_hop_type          = "VirtualAppliance"
+  next_hop_in_ip_address = local.ips.gateway_att
 }
 
-resource "aws_route_table_association" "edge" {
-  subnet_id      = aws_subnet.edge.id
-  route_table_id = aws_route_table.edge.id
+resource "azurerm_route" "attacker_default" {
+  name                   = "default"
+  resource_group_name    = azurerm_resource_group.lab.name
+  route_table_name       = azurerm_route_table.attacker.name
+  address_prefix         = "0.0.0.0/0"
+  next_hop_type          = var.egress_enabled ? "VirtualAppliance" : "None"
+  next_hop_in_ip_address = var.egress_enabled ? local.ips.gateway_att : null
 }
 
-resource "aws_route_table" "monitored" {
-  vpc_id = aws_vpc.lab.id
-  tags   = { Name = "${var.project_name}-monitored" }
+resource "azurerm_subnet_route_table_association" "attacker" {
+  subnet_id      = azurerm_subnet.attacker.id
+  route_table_id = azurerm_route_table.attacker.id
 }
 
-# The VPC "local" route would let the attacker reach the target directly and
-# skip the sensor. A route MORE SPECIFIC than the local route, pointing at the
-# gateway's network interface, overrides it in both directions, so every
-# attacker <-> target packet crosses the gateway (and Suricata/Zeek).
-resource "aws_route_table" "attacker" {
-  vpc_id = aws_vpc.lab.id
-  tags   = { Name = "${var.project_name}-attacker" }
-}
-
-resource "aws_route" "attacker_to_monitored" {
-  route_table_id         = aws_route_table.attacker.id
-  destination_cidr_block = var.monitored_subnet_cidr
-  network_interface_id   = aws_network_interface.gateway_att.id
-
-  depends_on = [aws_network_interface_attachment.gateway_att]
-}
-
-resource "aws_route" "attacker_default" {
-  count                  = var.egress_enabled ? 1 : 0
-  route_table_id         = aws_route_table.attacker.id
-  destination_cidr_block = "0.0.0.0/0"
-  network_interface_id   = aws_network_interface.gateway_att.id
-
-  depends_on = [aws_network_interface_attachment.gateway_att]
-}
-
-resource "aws_route_table_association" "attacker" {
-  subnet_id      = aws_subnet.attacker.id
-  route_table_id = aws_route_table.attacker.id
+resource "azurerm_route_table" "monitored" {
+  name                = "${var.project_name}-monitored"
+  resource_group_name = azurerm_resource_group.lab.name
+  location            = azurerm_resource_group.lab.location
 }
 
 # Replies to the attacker must go back through the gateway, otherwise the NIDS
 # would only see half of each conversation.
-resource "aws_route" "monitored_to_attacker" {
-  route_table_id         = aws_route_table.monitored.id
-  destination_cidr_block = var.attacker_subnet_cidr
-  network_interface_id   = aws_network_interface.gateway_mon.id
-
-  depends_on = [aws_network_interface_attachment.gateway_mon]
+resource "azurerm_route" "monitored_to_attacker" {
+  name                   = "to-attacker-via-gateway"
+  resource_group_name    = azurerm_resource_group.lab.name
+  route_table_name       = azurerm_route_table.monitored.name
+  address_prefix         = var.attacker_subnet_cidr
+  next_hop_type          = "VirtualAppliance"
+  next_hop_in_ip_address = local.ips.gateway_mon
 }
 
 # Optional physical attacker (WireGuard): same requirement for its tunnel range.
-resource "aws_route" "monitored_to_tunnel" {
+resource "azurerm_route" "monitored_to_tunnel" {
   count                  = var.enable_wireguard ? 1 : 0
-  route_table_id         = aws_route_table.monitored.id
-  destination_cidr_block = var.wg_tunnel_cidr
-  network_interface_id   = aws_network_interface.gateway_mon.id
-
-  depends_on = [aws_network_interface_attachment.gateway_mon]
+  name                   = "to-wg-tunnel-via-gateway"
+  resource_group_name    = azurerm_resource_group.lab.name
+  route_table_name       = azurerm_route_table.monitored.name
+  address_prefix         = var.wg_tunnel_cidr
+  next_hop_type          = "VirtualAppliance"
+  next_hop_in_ip_address = local.ips.gateway_mon
 }
 
-resource "aws_route" "monitored_default" {
-  count                  = var.egress_enabled ? 1 : 0
-  route_table_id         = aws_route_table.monitored.id
-  destination_cidr_block = "0.0.0.0/0"
-  network_interface_id   = aws_network_interface.gateway_mon.id
-
-  depends_on = [aws_network_interface_attachment.gateway_mon]
+resource "azurerm_route" "monitored_default" {
+  name                   = "default"
+  resource_group_name    = azurerm_resource_group.lab.name
+  route_table_name       = azurerm_route_table.monitored.name
+  address_prefix         = "0.0.0.0/0"
+  next_hop_type          = var.egress_enabled ? "VirtualAppliance" : "None"
+  next_hop_in_ip_address = var.egress_enabled ? local.ips.gateway_mon : null
 }
 
-resource "aws_route_table_association" "monitored" {
-  subnet_id      = aws_subnet.monitored.id
-  route_table_id = aws_route_table.monitored.id
+resource "azurerm_subnet_route_table_association" "monitored" {
+  subnet_id      = azurerm_subnet.monitored.id
+  route_table_id = azurerm_route_table.monitored.id
 }
 
-resource "aws_route_table" "mgmt" {
-  vpc_id = aws_vpc.lab.id
-  tags   = { Name = "${var.project_name}-mgmt" }
+resource "azurerm_route_table" "mgmt" {
+  name                = "${var.project_name}-mgmt"
+  resource_group_name = azurerm_resource_group.lab.name
+  location            = azurerm_resource_group.lab.location
 }
 
-# The gateway has no network interface in the management subnet: the
-# management hosts send their internet traffic to the gateway's primary
-# interface, which NATs it, and the gateway reaches Splunk over the VPC local
-# route (the security groups still decide who may talk to whom).
-resource "aws_route" "mgmt_default" {
-  count                  = var.egress_enabled ? 1 : 0
-  route_table_id         = aws_route_table.mgmt.id
-  destination_cidr_block = "0.0.0.0/0"
-  network_interface_id   = aws_instance.gateway.primary_network_interface_id
+# The gateway has no NIC in the management subnet: its internet traffic goes
+# out via the gateway's edge-subnet address (the gateway's own NSG + nftables
+# NAT it from there), and it reaches Splunk/Wazuh/Grafana over the VNet's
+# normal (unrouted) reachability - the NSGs are what decide who may talk to
+# whom, same as the other subnets.
+resource "azurerm_route" "mgmt_default" {
+  name                   = "default"
+  resource_group_name    = azurerm_resource_group.lab.name
+  route_table_name       = azurerm_route_table.mgmt.name
+  address_prefix         = "0.0.0.0/0"
+  next_hop_type          = var.egress_enabled ? "VirtualAppliance" : "None"
+  next_hop_in_ip_address = var.egress_enabled ? local.ips.gateway_edge : null
 }
 
-resource "aws_route_table_association" "mgmt" {
-  subnet_id      = aws_subnet.mgmt.id
-  route_table_id = aws_route_table.mgmt.id
+resource "azurerm_subnet_route_table_association" "mgmt" {
+  subnet_id      = azurerm_subnet.mgmt.id
+  route_table_id = azurerm_route_table.mgmt.id
 }
+
+# The edge subnet keeps Azure's implicit internet route (no UDR needed: a
+# public IP is attached directly to the gateway's edge NIC).
