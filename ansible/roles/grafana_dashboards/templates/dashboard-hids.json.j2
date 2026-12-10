@@ -1,0 +1,435 @@
+{
+  "dashboard": {
+    "uid": "soc-hids",
+    "title": "SOC - HIDS (Wazuh)",
+    "tags": [
+      "soc-lab",
+      "hids"
+    ],
+    "timezone": "utc",
+    "editable": true,
+    "refresh": "10s",
+    "time": {
+      "from": "now-1h",
+      "to": "now"
+    },
+    "templating": {
+      "list": [
+        {
+          "name": "period",
+          "type": "custom",
+          "label": "Period",
+          "query": "15m,1h,4h,24h,7d",
+          "current": {
+            "text": "1h",
+            "value": "1h"
+          },
+          "options": [
+            {
+              "text": "15m",
+              "value": "15m",
+              "selected": false
+            },
+            {
+              "text": "1h",
+              "value": "1h",
+              "selected": true
+            },
+            {
+              "text": "4h",
+              "value": "4h",
+              "selected": false
+            },
+            {
+              "text": "24h",
+              "value": "24h",
+              "selected": false
+            },
+            {
+              "text": "7d",
+              "value": "7d",
+              "selected": false
+            }
+          ],
+          "multi": false,
+          "includeAll": false
+        },
+        {
+          "name": "src_filter",
+          "type": "textbox",
+          "label": "Source address",
+          "query": "*",
+          "current": {
+            "text": "*",
+            "value": "*"
+          }
+        },
+        {
+          "name": "severity",
+          "type": "custom",
+          "label": "Suricata severity",
+          "query": "all,1,2,3",
+          "current": {
+            "text": "all",
+            "value": "all"
+          },
+          "options": [
+            {
+              "text": "all",
+              "value": "all",
+              "selected": true
+            },
+            {
+              "text": "1",
+              "value": "1",
+              "selected": false
+            },
+            {
+              "text": "2",
+              "value": "2",
+              "selected": false
+            },
+            {
+              "text": "3",
+              "value": "3",
+              "selected": false
+            }
+          ],
+          "multi": false,
+          "includeAll": false
+        }
+      ]
+    },
+    "panels": [
+      {
+        "id": 200,
+        "title": "S2 SSH brute force - auth failures",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 7
+        },
+        "datasource": {
+          "uid": "splunk-rest",
+          "type": "yesoreyeram-infinity-datasource"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "uid": "splunk-rest",
+              "type": "yesoreyeram-infinity-datasource"
+            },
+            "type": "json",
+            "source": "url",
+            "format": "table",
+            "url": "https://{{ splunk_ip }}:8089/services/search/jobs",
+            "url_options": {
+              "method": "POST",
+              "data": "search=search index%3Dhids_wazuh%20rule.description%3D%22%2Aauthentication%2A%22%20%7C%20timechart%20span%3D1m%20count&output_mode=json&exec_mode=oneshot&earliest_time=-$period&latest_time=now",
+              "body_type": "raw",
+              "body_content_type": "application/x-www-form-urlencoded"
+            },
+            "root_selector": "results",
+            "columns": [
+              {
+                "selector": "_time",
+                "text": "Time",
+                "type": "timestamp"
+              },
+              {
+                "selector": "count",
+                "text": "count",
+                "type": "number"
+              }
+            ],
+            "parser": "backend"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "fixed",
+              "fixedColor": "#c0392b"
+            },
+            "custom": {
+              "drawStyle": "bars",
+              "fillOpacity": 40,
+              "pointSize": 5
+            },
+            "unit": "short"
+          },
+          "overrides": []
+        },
+        "options": {
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom"
+          },
+          "tooltip": {
+            "mode": "single"
+          }
+        }
+      },
+      {
+        "id": 201,
+        "title": "S4 Post-compromise - file integrity events",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 12,
+          "y": 0,
+          "w": 12,
+          "h": 7
+        },
+        "datasource": {
+          "uid": "splunk-rest",
+          "type": "yesoreyeram-infinity-datasource"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "uid": "splunk-rest",
+              "type": "yesoreyeram-infinity-datasource"
+            },
+            "type": "json",
+            "source": "url",
+            "format": "table",
+            "url": "https://{{ splunk_ip }}:8089/services/search/jobs",
+            "url_options": {
+              "method": "POST",
+              "data": "search=search index%3Dhids_wazuh%20syscheck.path%3D%2A%20%7C%20timechart%20span%3D1m%20count&output_mode=json&exec_mode=oneshot&earliest_time=-$period&latest_time=now",
+              "body_type": "raw",
+              "body_content_type": "application/x-www-form-urlencoded"
+            },
+            "root_selector": "results",
+            "columns": [
+              {
+                "selector": "_time",
+                "text": "Time",
+                "type": "timestamp"
+              },
+              {
+                "selector": "count",
+                "text": "count",
+                "type": "number"
+              }
+            ],
+            "parser": "backend"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "fixed",
+              "fixedColor": "#d35400"
+            },
+            "custom": {
+              "drawStyle": "bars",
+              "fillOpacity": 40,
+              "pointSize": 5
+            },
+            "unit": "short"
+          },
+          "overrides": []
+        },
+        "options": {
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom"
+          },
+          "tooltip": {
+            "mode": "single"
+          }
+        }
+      },
+      {
+        "id": 1,
+        "title": "Wazuh events by rule level and agent",
+        "type": "table",
+        "description": "",
+        "gridPos": {
+          "x": 0,
+          "y": 7,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "uid": "splunk-rest",
+          "type": "yesoreyeram-infinity-datasource"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "uid": "splunk-rest",
+              "type": "yesoreyeram-infinity-datasource"
+            },
+            "type": "json",
+            "source": "url",
+            "format": "table",
+            "url": "https://{{ splunk_ip }}:8089/services/search/jobs",
+            "url_options": {
+              "method": "POST",
+              "data": "search=search index%3Dhids_wazuh%20%7C%20eval%20src%3Dcoalesce%28%27data.srcip%27%2C%20%22n%2Fa%22%29%20%7C%20search%20src%3D%22$src_filter%22%20%7C%20stats%20count%20by%20%22rule.level%22%2C%20%22agent.name%22%20%7C%20sort%20-%20%22rule.level%22&output_mode=json&exec_mode=oneshot&earliest_time=-$period&latest_time=now",
+              "body_type": "raw",
+              "body_content_type": "application/x-www-form-urlencoded"
+            },
+            "root_selector": "results"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {},
+          "overrides": []
+        },
+        "options": {}
+      },
+      {
+        "id": 2,
+        "title": "Wazuh alert volume over time",
+        "type": "timeseries",
+        "description": "",
+        "gridPos": {
+          "x": 12,
+          "y": 7,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "uid": "splunk-rest",
+          "type": "yesoreyeram-infinity-datasource"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "uid": "splunk-rest",
+              "type": "yesoreyeram-infinity-datasource"
+            },
+            "type": "json",
+            "source": "url",
+            "format": "table",
+            "url": "https://{{ splunk_ip }}:8089/services/search/jobs",
+            "url_options": {
+              "method": "POST",
+              "data": "search=search index%3Dhids_wazuh%20%7C%20timechart%20span%3D1m%20count&output_mode=json&exec_mode=oneshot&earliest_time=-$period&latest_time=now",
+              "body_type": "raw",
+              "body_content_type": "application/x-www-form-urlencoded"
+            },
+            "root_selector": "results",
+            "columns": [
+              {
+                "selector": "_time",
+                "text": "Time",
+                "type": "timestamp"
+              },
+              {
+                "selector": "count",
+                "text": "count",
+                "type": "number"
+              }
+            ],
+            "parser": "backend"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {},
+          "overrides": []
+        },
+        "options": {
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom"
+          }
+        }
+      },
+      {
+        "id": 3,
+        "title": "High severity Wazuh alerts (level >= 10)",
+        "type": "table",
+        "description": "",
+        "gridPos": {
+          "x": 0,
+          "y": 15,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "uid": "splunk-rest",
+          "type": "yesoreyeram-infinity-datasource"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "uid": "splunk-rest",
+              "type": "yesoreyeram-infinity-datasource"
+            },
+            "type": "json",
+            "source": "url",
+            "format": "table",
+            "url": "https://{{ splunk_ip }}:8089/services/search/jobs",
+            "url_options": {
+              "method": "POST",
+              "data": "search=search index%3Dhids_wazuh%20%22rule.level%22%3E%3D10%20%7C%20table%20_time%2C%20%22agent.name%22%2C%20%22rule.level%22%2C%20%22rule.description%22&output_mode=json&exec_mode=oneshot&earliest_time=-$period&latest_time=now",
+              "body_type": "raw",
+              "body_content_type": "application/x-www-form-urlencoded"
+            },
+            "root_selector": "results"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {},
+          "overrides": []
+        },
+        "options": {}
+      },
+      {
+        "id": 4,
+        "title": "File integrity changes (syscheck)",
+        "type": "table",
+        "description": "",
+        "gridPos": {
+          "x": 12,
+          "y": 15,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "uid": "splunk-rest",
+          "type": "yesoreyeram-infinity-datasource"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "uid": "splunk-rest",
+              "type": "yesoreyeram-infinity-datasource"
+            },
+            "type": "json",
+            "source": "url",
+            "format": "table",
+            "url": "https://{{ splunk_ip }}:8089/services/search/jobs",
+            "url_options": {
+              "method": "POST",
+              "data": "search=search index%3Dhids_wazuh%20syscheck.path%3D%2A%20%7C%20table%20_time%2C%20%22agent.name%22%2C%20%22syscheck.path%22%2C%20%22syscheck.event%22&output_mode=json&exec_mode=oneshot&earliest_time=-$period&latest_time=now",
+              "body_type": "raw",
+              "body_content_type": "application/x-www-form-urlencoded"
+            },
+            "root_selector": "results"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {},
+          "overrides": []
+        },
+        "options": {}
+      }
+    ],
+    "schemaVersion": 39,
+    "version": 1
+  },
+  "overwrite": true
+}

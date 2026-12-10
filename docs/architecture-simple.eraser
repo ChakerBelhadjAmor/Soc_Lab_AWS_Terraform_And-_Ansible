@@ -1,0 +1,53 @@
+title SOC Lab - What runs where
+direction right
+colorMode pastel
+styleMode shadow
+typeface clean
+
+Operator [icon: monitor, color: gray] {
+  Terraform [icon: terraform]
+  Ansible [icon: ansible]
+}
+
+Attacker VM [icon: aws-ec2, color: red] {
+  nmap [icon: terminal]
+  hydra [icon: key]
+  nikto [icon: bug]
+  sqlmap [icon: database]
+  hping3 [icon: activity]
+}
+
+Gateway [icon: aws-ec2, color: green] {
+  Router + firewall [icon: shield]
+  Suricata [icon: eye]
+  Zeek [icon: search]
+  Splunk forwarder [icon: splunk]
+}
+
+Target [icon: aws-ec2, color: orange] {
+  Apache [icon: apache]
+  DVWA [icon: globe]
+  SSH [icon: terminal]
+  Wazuh agent [icon: shield-check]
+}
+
+Wazuh Manager [icon: aws-ec2, color: purple] {
+  Wazuh manager [icon: shield-check]
+  Splunk forwarder [icon: splunk]
+}
+
+Splunk [icon: aws-ec2, color: lightblue] {
+  Splunk [icon: splunk]
+}
+
+Grafana [icon: aws-ec2, color: yellow] {
+  Grafana [icon: grafana]
+}
+
+Operator > Gateway: configures / connects to
+Attacker VM > Gateway: attacks
+Gateway > Target: forwarded
+Gateway > Splunk: logs
+Target > Wazuh Manager: agent events
+Wazuh Manager > Splunk: alerts
+Grafana > Splunk: queries

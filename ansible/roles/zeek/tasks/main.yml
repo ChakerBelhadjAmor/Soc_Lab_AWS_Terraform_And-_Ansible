@@ -32,7 +32,8 @@
   ansible.builtin.copy:
     dest: /opt/zeek/etc/networks.cfg
     content: |
-      {{ vpc_cidr }}    Lab VPC
+      {{ monitored_subnet_cidr }}    Monitored (target)
+      {{ mgmt_subnet_cidr }}    SOC management
     mode: "0644"
   notify: Redeploy zeek
 

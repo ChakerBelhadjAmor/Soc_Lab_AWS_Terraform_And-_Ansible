@@ -1,0 +1,103 @@
+---
+# Lot 4 deliverable: >=10 SPL searches, >=4 saved alerts, 1 correlation rule.
+# Edit these SPL strings to tune thresholds against your own test results
+# (section 4.6.2 of the cahier des charges: identify false positives/negatives
+# and adjust).
+
+splunk_searches:
+  # --- Alerts (scheduled, static time window matching the cron interval) ----
+  - name: "ALERT - Port scan detected (Suricata + Zeek)"
+    description: "S1 Reconnaissance (T1046). Fires on the custom Suricata SYN-scan rule (sid 9000001) or the custom Zeek LabScan::Port_Scan notice."
+    spl: >-
+      (index=nids_suricata alert.signature_id=9000001) OR
+      (index=nids_zeek sourcetype=zeek:json note="LabScan::Port_Scan")
+      | eval src=coalesce(src_ip, src)
+      | stats count by src
+    is_alert: true
+    cron: "*/5 * * * *"
+    earliest: "-10m"
+
+  - name: "ALERT - SSH brute force (Wazuh)"
+    description: "S2 SSH brute force (T1110). Repeated authentication failures against the lab account, reported by the Wazuh agent."
+    spl: >-
+      index=hids_wazuh rule.description="*authentication*"
+      | stats count by data.srcip, agent.name
+      | where count>=5
+    is_alert: true
+    cron: "*/5 * * * *"
+    earliest: "-10m"
+
+  - name: "ALERT - High severity Suricata alert"
+    description: "Any Suricata alert with severity 1 (high) in the last 10 minutes."
+    spl: >-
+      index=nids_suricata event_type=alert alert.severity<=1
+      | table _time, src_ip, dest_ip, dest_port, "alert.signature", "alert.severity"
+    is_alert: true
+    cron: "*/5 * * * *"
+    earliest: "-10m"
+
+  - name: "ALERT - Wazuh file integrity change on a sensitive path"
+    description: "S4 post-compromise changes (T1136/T1565). Syscheck reports a modified or added file."
+    spl: >-
+      index=hids_wazuh syscheck.path=* rule.level>=7
+      | table _time, agent.name, "syscheck.path", "syscheck.event", "rule.description"
+    is_alert: true
+    cron: "*/5 * * * *"
+    earliest: "-10m"
+
+  - name: "ALERT - Correlation: scan then SSH brute force (S1 -> S2)"
+    description: >-
+      Correlation rule required by the cahier des charges (4.4.4): the same
+      source IP appears in a Suricata scan alert and then in Wazuh SSH
+      authentication failures within a 10-minute window.
+    spl: >-
+      (index=nids_suricata alert.signature_id=9000001) OR
+      (index=hids_wazuh rule.description="*authentication*")
+      | eval src=coalesce(src_ip, 'data.srcip')
+      | bin _time span=10m
+      | stats dc(index) as sources, values(index) as seen by src, _time
+      | where sources>=2
+    is_alert: true
+    cron: "*/5 * * * *"
+    earliest: "-20m"
+
+  # --- Plain searches / reports (not scheduled as alerts) -------------------
+  - name: "Web attack signatures (Suricata)"
+    description: "S3 Web attack (T1190). sqlmap/Nikto user-agents and SQL-injection-in-URI local rules."
+    spl: >-
+      index=nids_suricata event_type=alert
+      ("alert.signature_id"=9000002 OR "alert.signature_id"=9000003 OR "alert.signature_id"=9000004)
+      | stats count by "alert.signature", src_ip
+    is_alert: false
+
+  - name: "Zeek SSH password-guessing notices"
+    description: "Zeek's built-in detect-bruteforcing policy, independent of Wazuh's own view of the same attack."
+    spl: >-
+      index=nids_zeek sourcetype=zeek:json note="SSH::Password_Guessing"
+      | table _time, src, msg
+    is_alert: false
+
+  - name: "Top Suricata signatures (last 24h)"
+    description: "Which signatures fire most often; a quick way to spot a noisy rule."
+    spl: >-
+      index=nids_suricata event_type=alert earliest=-24h
+      | stats count by "alert.signature"
+      | sort - count
+      | head 10
+    is_alert: false
+
+  - name: "Zeek connections by service"
+    description: "Protocol/service breakdown of everything Zeek saw on the monitored interface."
+    spl: >-
+      index=nids_zeek sourcetype=zeek:json service=*
+      | stats count by service
+      | sort - count
+    is_alert: false
+
+  - name: "Wazuh events by rule level and agent"
+    description: "Overview of HIDS activity: which agent, which severity, how often."
+    spl: >-
+      index=hids_wazuh
+      | stats count by "rule.level", "agent.name"
+      | sort - "rule.level"
+    is_alert: false

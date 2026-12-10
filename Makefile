@@ -3,7 +3,7 @@ INV     := ansible/inventory/hosts.yml
 # Path of the lab SSH private key (override: make provision KEY=~/.ssh/other)
 KEY     ?= $(HOME)/.ssh/soc-lab
 
-.PHONY: help init plan up secrets deps provision lockdown unlock tunnel check destroy clean
+.PHONY: help init plan up secrets deps provision lockdown unlock tunnel attacker check destroy clean
 
 help:
 	@echo "make init       terraform init"
@@ -14,6 +14,7 @@ help:
 	@echo "make lockdown   remove internet egress from the private hosts (use before attacking)"
 	@echo "make unlock     restore internet egress (needed to re-provision)"
 	@echo "make tunnel     SSH port-forwards: Splunk https://localhost:8000, Grafana https://localhost:3000"
+	@echo "make attacker   open a shell on the attacker VM (through the gateway)"
 	@echo "make check      pre-publish scan for secrets / personal data"
 	@echo "make destroy    destroy EVERYTHING in AWS"
 	@echo "make clean      delete local generated files (inventory, keys, certs, state backups)"
@@ -45,6 +46,9 @@ unlock:
 
 tunnel:
 	scripts/tunnel.sh $(KEY)
+
+attacker:
+	scripts/attacker.sh $(KEY)
 
 check:
 	scripts/pre-publish-check.sh

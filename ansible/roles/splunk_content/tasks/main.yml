@@ -1,0 +1,60 @@
+---
+# Creates the saved searches and alerts listed in defaults/main.yml
+# (splunk_searches). Runs against Splunk's own management API, loopback only.
+
+- name: Check which saved searches already exist
+  ansible.builtin.uri:
+    url: "https://127.0.0.1:8089/services/saved/searches/{{ item.name | urlencode }}?output_mode=json"
+    method: GET
+    user: "{{ splunk_admin_user }}"
+    password: "{{ splunk_admin_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    status_code: [200, 404]
+  register: splunk_search_check
+  loop: "{{ splunk_searches }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Create or update each saved search / alert
+  ansible.builtin.uri:
+    url: >-
+      {{ (item.status == 404)
+         | ternary('https://127.0.0.1:8089/services/saved/searches',
+                    'https://127.0.0.1:8089/services/saved/searches/' + (item.item.name | urlencode)) }}
+    method: POST
+    user: "{{ splunk_admin_user }}"
+    password: "{{ splunk_admin_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    body_format: form-urlencoded
+    body: "{{ body }}"
+    status_code: [200, 201]
+  vars:
+    # Splunk's REST API rejects an UPDATE (POST to the object's own endpoint)
+    # that resends "name" in the body, even unchanged (400/409). "name" is
+    # only valid in the body when creating (POST to the collection endpoint).
+    base_body: >-
+      {{
+        {
+          'search': item.item.spl,
+          'description': item.item.description,
+          'is_scheduled': item.item.is_alert | ternary('1', '0'),
+          'cron_schedule': item.item.get('cron', ''),
+          'dispatch.earliest_time': item.item.get('earliest', '-15m'),
+          'dispatch.latest_time': 'now',
+        } | combine(item.item.is_alert | ternary({
+          'alert_type': 'number of events',
+          'alert_comparator': 'greater than',
+          'alert_threshold': '0',
+          'alert.severity': '4',
+          'alert.track': '1',
+          'alert.suppress': '0',
+        }, {}))
+      }}
+    body: >-
+      {{ base_body | combine((item.status == 404) | ternary({'name': item.item.name}, {})) }}
+  loop: "{{ splunk_search_check.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: item.item.name is defined

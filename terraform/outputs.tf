@@ -1,5 +1,5 @@
 output "gateway_public_ip" {
-  description = "WireGuard endpoint and SSH jump host."
+  description = "SSH jump host (and WireGuard endpoint when enable_wireguard = true)."
   value       = aws_eip.gateway.public_ip
 }
 
@@ -7,11 +7,17 @@ output "private_ips" {
   value = merge(local.ips, {})
 }
 
+output "attacker_ssh_command" {
+  description = "Open a shell on the attacker VM through the gateway (jump host)."
+  value       = "ssh -J ubuntu@${aws_eip.gateway.public_ip} ${var.attacker_ssh_user}@${local.ips.attacker}"
+}
+
 output "next_steps" {
   value = <<-EOT
-    1. ansible-playbook -i ansible/inventory/hosts.yml ansible/site.yml   (see README)
-    2. Edit ansible/artifacts/kali-wg0.conf (paste the attacker private key), then on the attacker machine: sudo wg-quick up ./kali-wg0.conf
-    3. SSH jump host: ssh ubuntu@${aws_eip.gateway.public_ip}
+    1. make secrets && make deps && make provision   (see README)
+    2. make lockdown                                 (isolate the lab before attacking)
+    3. make attacker                                 (shell on the attacker VM)
+       target to attack: ${local.ips.target}
   EOT
 }
 
@@ -21,6 +27,13 @@ resource "local_file" "ansible_inventory" {
   file_permission      = "0600"
   directory_permission = "0755"
 
+  lifecycle {
+    precondition {
+      condition     = !var.enable_wireguard || length(var.kali_wg_public_key) == 44
+      error_message = "enable_wireguard = true requires kali_wg_public_key (44-character WireGuard public key)."
+    }
+  }
+
   content = yamlencode({
     all = {
       vars = {
@@ -28,17 +41,20 @@ resource "local_file" "ansible_inventory" {
         ansible_python_interpreter = "/usr/bin/python3"
         ansible_ssh_common_args    = "-o StrictHostKeyChecking=accept-new -o ProxyJump=ubuntu@${aws_eip.gateway.public_ip}"
         gateway_public_ip          = aws_eip.gateway.public_ip
+        enable_wireguard           = var.enable_wireguard
         wg_port                    = var.wg_port
         wg_tunnel_cidr             = var.wg_tunnel_cidr
         kali_wg_public_key         = var.kali_wg_public_key
         monitored_subnet_cidr      = var.monitored_subnet_cidr
         mgmt_subnet_cidr           = var.mgmt_subnet_cidr
+        attacker_subnet_cidr       = var.attacker_subnet_cidr
         vpc_cidr                   = var.vpc_cidr
         gateway_mon_mac            = aws_network_interface.gateway_mon.mac_address
-        gateway_mgmt_mac           = aws_network_interface.gateway_mgmt.mac_address
+        gateway_att_mac            = aws_network_interface.gateway_att.mac_address
         gateway_monitored_ip       = local.ips.gateway_mon
-        gateway_mgmt_ip            = local.ips.gateway_mgmt
+        gateway_att_ip             = local.ips.gateway_att
         gateway_edge_ip            = local.ips.gateway_edge
+        attacker_ip                = local.ips.attacker
         target_ip                  = local.ips.target
         wazuh_ip                   = local.ips.wazuh
         splunk_ip                  = local.ips.splunk
@@ -51,6 +67,14 @@ resource "local_file" "ansible_inventory" {
               # The jump host itself is reached directly, not through itself.
               ansible_host            = aws_eip.gateway.public_ip
               ansible_ssh_common_args = "-o StrictHostKeyChecking=accept-new"
+            }
+          }
+        }
+        attacker = {
+          hosts = {
+            soc-attacker = {
+              ansible_host = local.ips.attacker
+              ansible_user = var.attacker_ssh_user
             }
           }
         }

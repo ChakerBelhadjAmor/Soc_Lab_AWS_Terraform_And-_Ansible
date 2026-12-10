@@ -12,10 +12,12 @@ locals {
 }
 
 # ---------------------------------------------------------------------------
-# Gateway / NIDS : WireGuard server, NAT, Suricata, Zeek, Splunk UF
-#   ens-primary : edge subnet (public IP)      - WireGuard endpoint, SSH jump
-#   2nd ENI     : monitored subnet             - forwards attacker <-> target
-#   3rd ENI     : management subnet            - log shipping, NAT for mgmt
+# Gateway / NIDS : router + NAT between the attacker and the target, Suricata,
+# Zeek, Splunk UF (and the optional WireGuard endpoint)
+#   primary ENI : edge subnet (public IP)      - SSH jump host, NAT to the internet
+#   2nd ENI     : monitored subnet             - toward the target
+#   3rd ENI     : attacker subnet              - from the attacker VM
+# (t3.medium allows exactly 3 network interfaces)
 # ---------------------------------------------------------------------------
 resource "aws_instance" "gateway" {
   ami                    = local.ami
@@ -57,25 +59,26 @@ resource "aws_network_interface_attachment" "gateway_mon" {
   device_index         = 1
 }
 
-resource "aws_network_interface" "gateway_mgmt" {
-  subnet_id         = aws_subnet.mgmt.id
-  private_ips       = [local.ips.gateway_mgmt]
+resource "aws_network_interface" "gateway_att" {
+  subnet_id         = aws_subnet.attacker.id
+  private_ips       = [local.ips.gateway_att]
   security_groups   = [aws_security_group.role["gateway"].id]
   source_dest_check = false
 
-  tags = { Name = "${var.project_name}-gateway-mgmt" }
+  tags = { Name = "${var.project_name}-gateway-attacker" }
 }
 
-resource "aws_network_interface_attachment" "gateway_mgmt" {
+resource "aws_network_interface_attachment" "gateway_att" {
   instance_id          = aws_instance.gateway.id
-  network_interface_id = aws_network_interface.gateway_mgmt.id
+  network_interface_id = aws_network_interface.gateway_att.id
   device_index         = 2
 }
 
 # Stable public address (survives stop/start). Billed ~ $0.005/h like any public IPv4.
 resource "aws_eip" "gateway" {
-  domain   = "vpc"
-  instance = aws_instance.gateway.id
+  domain = "vpc"
+  # The gateway has several network interfaces: bind the address to the primary one.
+  network_interface = aws_instance.gateway.primary_network_interface_id
 
   tags = { Name = "${var.project_name}-gateway" }
 
@@ -83,21 +86,22 @@ resource "aws_eip" "gateway" {
 }
 
 # ---------------------------------------------------------------------------
-# Private hosts (single ENI, no public IP)
+# Private hosts (single ENI, no public IP), including the attacker VM
 # ---------------------------------------------------------------------------
 locals {
   private_hosts = {
-    target  = { subnet = aws_subnet.monitored.id, ip = local.ips.target }
-    wazuh   = { subnet = aws_subnet.mgmt.id, ip = local.ips.wazuh }
-    splunk  = { subnet = aws_subnet.mgmt.id, ip = local.ips.splunk }
-    grafana = { subnet = aws_subnet.mgmt.id, ip = local.ips.grafana }
+    attacker = { subnet = aws_subnet.attacker.id, ip = local.ips.attacker, ami = coalesce(var.attacker_ami, local.ami) }
+    target   = { subnet = aws_subnet.monitored.id, ip = local.ips.target, ami = local.ami }
+    wazuh    = { subnet = aws_subnet.mgmt.id, ip = local.ips.wazuh, ami = local.ami }
+    splunk   = { subnet = aws_subnet.mgmt.id, ip = local.ips.splunk, ami = local.ami }
+    grafana  = { subnet = aws_subnet.mgmt.id, ip = local.ips.grafana, ami = local.ami }
   }
 }
 
 resource "aws_instance" "private" {
   for_each = local.private_hosts
 
-  ami                         = local.ami
+  ami                         = each.value.ami
   instance_type               = var.instance_types[each.key]
   key_name                    = aws_key_pair.lab.key_name
   subnet_id                   = each.value.subnet
@@ -122,6 +126,9 @@ resource "aws_instance" "private" {
   depends_on = [
     aws_route.monitored_default,
     aws_route.mgmt_default,
+    aws_route.attacker_default,
+    aws_route.attacker_to_monitored,
+    aws_route.monitored_to_attacker,
     aws_route.monitored_to_tunnel,
   ]
 }

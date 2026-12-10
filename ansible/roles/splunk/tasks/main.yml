@@ -109,24 +109,40 @@
     port: 8089
     timeout: 300
 
-- name: Create role-based users (no shared admin)
+- name: Check which role-based users already exist
+  ansible.builtin.uri:
+    url: "https://127.0.0.1:8089/services/authentication/users/{{ item.name }}?output_mode=json"
+    method: GET
+    user: "{{ splunk_admin_user }}"
+    password: "{{ splunk_admin_password }}"
+    force_basic_auth: true
+    validate_certs: false # loopback only; the certificate is issued for the lab hostname
+    status_code: [200, 404]
+  register: splunk_user_check
+  loop:
+    - { name: "{{ splunk_analyst_user }}", password: "{{ splunk_analyst_password }}", role: soc_analyst }
+    - { name: "{{ splunk_grafana_user }}", password: "{{ splunk_grafana_password }}", role: grafana_svc }
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+- name: Create the missing role-based users (no shared admin)
   ansible.builtin.uri:
     url: https://127.0.0.1:8089/services/authentication/users
     method: POST
     user: "{{ splunk_admin_user }}"
     password: "{{ splunk_admin_password }}"
     force_basic_auth: true
-    validate_certs: false # loopback only; the certificate is issued for the lab hostname
+    validate_certs: false
     body_format: form-urlencoded
     body:
-      name: "{{ item.name }}"
-      password: "{{ item.password }}"
-      roles: "{{ item.role }}"
+      name: "{{ item.item.name }}"
+      password: "{{ item.item.password }}"
+      roles: "{{ item.item.role }}"
       output_mode: json
-    status_code: [201, 409] # 409 = already exists
-  loop:
-    - { name: "{{ splunk_analyst_user }}", password: "{{ splunk_analyst_password }}", role: soc_analyst }
-    - { name: "{{ splunk_grafana_user }}", password: "{{ splunk_grafana_password }}", role: grafana_svc }
+    status_code: [201]
+  loop: "{{ splunk_user_check.results }}"
   loop_control:
-    label: "{{ item.name }} ({{ item.role }})"
+    label: "{{ item.item.name }} ({{ item.item.role }})"
+  when: item.status == 404
   no_log: true

@@ -1,0 +1,32 @@
+---
+# Lot 5 deliverable: 3 dashboards (SOC overview, NIDS, HIDS), >=12 panels
+# total, filter variables (period, source address, severity) and
+# auto-refresh. Templates live in templates/*.json.j2 and query Splunk
+# directly through the Infinity data source (no separate Grafana API needed
+# beyond the dashboard import below).
+
+- name: Create or update each dashboard
+  ansible.builtin.uri:
+    url: "https://127.0.0.1:3000/api/dashboards/db"
+    method: POST
+    user: "{{ grafana_admin_user }}"
+    password: "{{ grafana_admin_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    headers:
+      Content-Type: application/json
+    body_format: raw
+    body: "{{ lookup('ansible.builtin.template', item) }}"
+    status_code: [200]
+  loop:
+    - dashboard-soc-overview.json.j2
+    - dashboard-nids.json.j2
+    - dashboard-hids.json.j2
+  register: grafana_dashboard_result
+
+- name: Report dashboard URLs
+  ansible.builtin.debug:
+    msg: "https://{{ grafana_ip }}:3000{{ (item.json.url) | default('') }}"
+  loop: "{{ grafana_dashboard_result.results }}"
+  loop_control:
+    label: "{{ item.item }}"

@@ -35,18 +35,36 @@
     state: directory
     mode: "0755"
 
-- name: Custom lab rules (merged by suricata-update)
+- name: Custom lab rules
   ansible.builtin.copy:
     src: local.rules
     dest: /etc/suricata/rules/local.rules
     mode: "0644"
   notify: Update rules and restart suricata
 
-- name: Fetch Emerging Threats Open rules
+# suricata-update only merges rules it is told about: list local.rules as a
+# "local" source, or it silently fetches only the Emerging Threats feed and
+# never includes our own SIDs in the merged /var/lib/suricata/rules/suricata.rules.
+- name: Tell suricata-update to merge our local rules too
+  ansible.builtin.copy:
+    dest: /etc/suricata/update.yaml
+    content: |
+      local:
+        - /etc/suricata/rules/local.rules
+    mode: "0644"
+  notify: Update rules and restart suricata
+
+- name: Fetch Emerging Threats Open rules and merge the local rules
   ansible.builtin.command: suricata-update
   register: suricata_update
   changed_when: "'Loaded' in suricata_update.stdout or 'Wrote' in suricata_update.stdout"
   notify: Restart suricata
+
+- name: Confirm the custom lab rules made it into the merged ruleset
+  ansible.builtin.command: grep -c 9000001 /var/lib/suricata/rules/suricata.rules
+  register: suricata_local_rules_check
+  changed_when: false
+  failed_when: suricata_local_rules_check.stdout | trim == "0"
 
 - name: Validate configuration
   ansible.builtin.command: suricata -T -c /etc/suricata/suricata.yaml -v

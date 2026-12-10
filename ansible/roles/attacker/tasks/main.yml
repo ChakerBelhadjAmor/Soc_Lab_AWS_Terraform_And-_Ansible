@@ -1,0 +1,28 @@
+---
+# Attacker VM: the lab's own attack box. It has no public IP and can only send
+# the attack ports toward the monitored subnet, through the gateway/NIDS.
+
+- name: Attack tools
+  ansible.builtin.apt:
+    name: "{{ attacker_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Wordlist directory
+  ansible.builtin.file:
+    path: "{{ attacker_wordlist_path | dirname }}"
+    state: directory
+    mode: "0755"
+
+- name: Password list for the hydra scenario (SecLists top 10,000)
+  ansible.builtin.get_url:
+    url: "{{ attacker_wordlist_url }}"
+    dest: "{{ attacker_wordlist_path }}"
+    mode: "0644"
+
+- name: Login banner with the lab target and the scenario commands
+  ansible.builtin.template:
+    src: motd.j2
+    dest: /etc/motd
+    mode: "0644"

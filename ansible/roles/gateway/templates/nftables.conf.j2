@@ -3,11 +3,14 @@
 flush ruleset
 
 define wan = "{{ iface_edge }}"
+define att = "{{ iface_att }}"
+define mon = "{{ iface_mon }}"
 
 table inet lab_filter {
-  # Traffic addressed to the gateway itself. Packets that arrive through wg0
-  # are decrypted locally and therefore bypass the AWS security groups, so the
-  # host must enforce its own policy: default drop.
+  # Traffic addressed to the gateway itself: default drop. The AWS security
+  # groups protect the network interfaces; this protects the host, including
+  # against anything that reaches it from the attacker side{% if enable_wireguard | bool %} or through wg0 (decrypted
+  # locally, so it bypasses the security groups){% endif %}.
   chain input {
     type filter hook input priority 0; policy drop;
 
@@ -18,19 +21,21 @@ table inet lab_filter {
     # DHCP lease renewals on every ENI
     udp sport 67 udp dport 68 accept
 
+{% if enable_wireguard | bool %}
     # WireGuard handshake from the internet (the security group limits the
-    # source to the attacker's public IP)
+    # source to the physical attacker's public IP)
     iifname $wan udp dport {{ wg_port }} accept
 
+{% endif %}
     # SSH jump host, edge interface only (the security group limits the source
-    # to the operator's public IP). Never reachable from wg0.
+    # to the operator's public IP). Never reachable from the attacker side.
     iifname $wan tcp dport 22 accept
 
-    # Diagnostics: ping from the VPC and from the tunnel
-    ip saddr { {{ vpc_cidr }}, {{ wg_tunnel_cidr }} } icmp type echo-request accept
+    # Diagnostics: ping from the VPC{% if enable_wireguard | bool %} and from the tunnel{% endif %}
 
-    # Everything else addressed to the gateway, including anything the
-    # attacker sends to 10.99.0.1 over wg0, is dropped by the policy.
+    ip saddr { {{ vpc_cidr }}{% if enable_wireguard | bool %}, {{ wg_tunnel_cidr }}{% endif %} } icmp type echo-request accept
+
+    # Everything else addressed to the gateway is dropped by the policy.
   }
 
   chain forward {
@@ -39,19 +44,24 @@ table inet lab_filter {
     ct state invalid drop
     ct state established,related accept
 
-    # Attacker tunnel -> monitored subnet ONLY. The management subnet
-    # (Wazuh, Splunk, Grafana) is unreachable from the tunnel.
+    # Attacker VM -> monitored subnet ONLY. The management subnet (Wazuh,
+    # Splunk, Grafana) is unreachable from the attacker.
+    iifname $att ip saddr {{ attacker_subnet_cidr }} ip daddr {{ monitored_subnet_cidr }} accept
+{% if enable_wireguard | bool %}
+
+    # Physical attacker through the tunnel -> monitored subnet ONLY.
     iifname "wg0" ip daddr {{ monitored_subnet_cidr }} accept
+{% endif %}
 
     # Private subnets -> internet, for package installation. The VPC routes
     # for this path are removed by the lockdown (egress_enabled=false).
-    ip saddr { {{ monitored_subnet_cidr }}, {{ mgmt_subnet_cidr }} } oifname $wan accept
+    ip saddr { {{ monitored_subnet_cidr }}, {{ mgmt_subnet_cidr }}, {{ attacker_subnet_cidr }} } oifname $wan accept
   }
 }
 
 table ip lab_nat {
   chain postrouting {
     type nat hook postrouting priority 100; policy accept;
-    ip saddr { {{ monitored_subnet_cidr }}, {{ mgmt_subnet_cidr }} } oifname $wan masquerade
+    ip saddr { {{ monitored_subnet_cidr }}, {{ mgmt_subnet_cidr }}, {{ attacker_subnet_cidr }} } oifname $wan masquerade
   }
 }

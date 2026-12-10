@@ -1,14 +1,15 @@
 ---
-# Gateway = WireGuard server + NAT/forwarder + NIDS host.
-# All attacker traffic is decrypted here and forwarded to the monitored subnet,
-# so Suricata and Zeek see every packet in both directions.
+# Gateway = router/NAT between the attacker and the target + NIDS host.
+# Every attacker packet is forwarded here, so Suricata and Zeek (listening on
+# the monitored interface) see both directions of every conversation. A
+# physical attacker may additionally connect through WireGuard (optional).
 
 - name: Packages
   ansible.builtin.apt:
-    name: [wireguard, nftables]
+    name: [nftables]
     state: present
 
-# --- Secondary network interfaces (monitored + management) -----------------
+# --- Secondary network interfaces (monitored + attacker) -------------------
 - name: Netplan for the secondary ENIs (matched by MAC, no default route)
   ansible.builtin.template:
     src: 60-lab-secondary.yaml.j2
@@ -31,7 +32,7 @@
   loop:
     - { name: edge, ip: "{{ gateway_edge_ip }}" }
     - { name: mon, ip: "{{ gateway_monitored_ip }}" }
-    - { name: mgmt, ip: "{{ gateway_mgmt_ip }}" }
+    - { name: att, ip: "{{ gateway_att_ip }}" }
   loop_control:
     label: "{{ item.name }}"
 
@@ -39,7 +40,7 @@
   ansible.builtin.set_fact:
     iface_edge: "{{ iface_lookup.results[0].stdout }}"
     iface_mon: "{{ iface_lookup.results[1].stdout }}"
-    iface_mgmt: "{{ iface_lookup.results[2].stdout }}"
+    iface_att: "{{ iface_lookup.results[2].stdout }}"
 
 # --- Forwarding ------------------------------------------------------------
 - name: Kernel forwarding and loose reverse-path filtering
@@ -52,36 +53,10 @@
     mode: "0644"
   notify: Reload sysctl
 
-# --- WireGuard -------------------------------------------------------------
-- name: Generate the gateway WireGuard key pair (once, on the gateway only)
-  ansible.builtin.shell:
-    cmd: umask 077; wg genkey | tee /etc/wireguard/server.key | wg pubkey > /etc/wireguard/server.pub
-    creates: /etc/wireguard/server.key
-    executable: /bin/bash
-
-- name: Read the gateway private key
-  ansible.builtin.slurp:
-    src: /etc/wireguard/server.key
-  register: wg_server_key
-  no_log: true
-
-- name: wg0.conf
-  ansible.builtin.template:
-    src: wg0.conf.j2
-    dest: /etc/wireguard/wg0.conf
-    owner: root
-    group: root
-    mode: "0600"
-  vars:
-    wg_private_key: "{{ wg_server_key.content | b64decode | trim }}"
-  no_log: true
-  notify: Restart wireguard
-
-- name: Fetch the gateway PUBLIC key for the attacker config
-  ansible.builtin.fetch:
-    src: /etc/wireguard/server.pub
-    dest: "{{ playbook_dir }}/artifacts/gateway.pub"
-    flat: true
+# --- WireGuard (optional: only for a physical attacker machine) ---------------
+- name: WireGuard endpoint for a physical attacker
+  ansible.builtin.include_tasks: wireguard.yml
+  when: enable_wireguard | bool
 
 # --- Firewall / NAT --------------------------------------------------------
 - name: nftables ruleset (attacker -> monitored subnet only; NAT for private subnets)
@@ -97,4 +72,4 @@
     name: "{{ item }}"
     state: started
     enabled: true
-  loop: [nftables, wg-quick@wg0]
+  loop: "{{ ['nftables'] + (['wg-quick@wg0'] if enable_wireguard | bool else []) }}"

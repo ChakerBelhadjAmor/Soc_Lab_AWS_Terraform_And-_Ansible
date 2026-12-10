@@ -1,0 +1,37 @@
+---
+# Included only when enable_wireguard is true.
+
+- name: WireGuard package
+  ansible.builtin.apt:
+    name: wireguard
+    state: present
+
+- name: Generate the gateway WireGuard key pair (once, on the gateway only)
+  ansible.builtin.shell:
+    cmd: umask 077; wg genkey | tee /etc/wireguard/server.key | wg pubkey > /etc/wireguard/server.pub
+    creates: /etc/wireguard/server.key
+    executable: /bin/bash
+
+- name: Read the gateway private key
+  ansible.builtin.slurp:
+    src: /etc/wireguard/server.key
+  register: wg_server_key
+  no_log: true
+
+- name: wg0.conf
+  ansible.builtin.template:
+    src: wg0.conf.j2
+    dest: /etc/wireguard/wg0.conf
+    owner: root
+    group: root
+    mode: "0600"
+  vars:
+    wg_private_key: "{{ wg_server_key.content | b64decode | trim }}"
+  no_log: true
+  notify: Restart wireguard
+
+- name: Fetch the gateway PUBLIC key for the attacker config
+  ansible.builtin.fetch:
+    src: /etc/wireguard/server.pub
+    dest: "{{ playbook_dir }}/artifacts/gateway.pub"
+    flat: true

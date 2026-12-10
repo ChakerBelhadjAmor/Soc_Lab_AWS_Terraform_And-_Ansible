@@ -1,0 +1,404 @@
+{
+  "dashboard": {
+    "uid": "soc-overview",
+    "title": "SOC - Overview",
+    "tags": [
+      "soc-lab",
+      "overview"
+    ],
+    "timezone": "utc",
+    "editable": true,
+    "refresh": "10s",
+    "time": {
+      "from": "now-1h",
+      "to": "now"
+    },
+    "templating": {
+      "list": [
+        {
+          "name": "period",
+          "type": "custom",
+          "label": "Period",
+          "query": "15m,1h,4h,24h,7d",
+          "current": {
+            "text": "1h",
+            "value": "1h"
+          },
+          "options": [
+            {
+              "text": "15m",
+              "value": "15m",
+              "selected": false
+            },
+            {
+              "text": "1h",
+              "value": "1h",
+              "selected": true
+            },
+            {
+              "text": "4h",
+              "value": "4h",
+              "selected": false
+            },
+            {
+              "text": "24h",
+              "value": "24h",
+              "selected": false
+            },
+            {
+              "text": "7d",
+              "value": "7d",
+              "selected": false
+            }
+          ],
+          "multi": false,
+          "includeAll": false
+        },
+        {
+          "name": "src_filter",
+          "type": "textbox",
+          "label": "Source address",
+          "query": "*",
+          "current": {
+            "text": "*",
+            "value": "*"
+          }
+        },
+        {
+          "name": "severity",
+          "type": "custom",
+          "label": "Suricata severity",
+          "query": "all,1,2,3",
+          "current": {
+            "text": "all",
+            "value": "all"
+          },
+          "options": [
+            {
+              "text": "all",
+              "value": "all",
+              "selected": true
+            },
+            {
+              "text": "1",
+              "value": "1",
+              "selected": false
+            },
+            {
+              "text": "2",
+              "value": "2",
+              "selected": false
+            },
+            {
+              "text": "3",
+              "value": "3",
+              "selected": false
+            }
+          ],
+          "multi": false,
+          "includeAll": false
+        }
+      ]
+    },
+    "panels": [
+      {
+        "id": 200,
+        "title": "Correlated scan -> brute force over time (S1 then S2)",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 0,
+          "w": 24,
+          "h": 8
+        },
+        "datasource": {
+          "uid": "splunk-rest",
+          "type": "yesoreyeram-infinity-datasource"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "uid": "splunk-rest",
+              "type": "yesoreyeram-infinity-datasource"
+            },
+            "type": "json",
+            "source": "url",
+            "format": "table",
+            "url": "https://{{ splunk_ip }}:8089/services/search/jobs",
+            "url_options": {
+              "method": "POST",
+              "data": "search=search %28index%3Dnids_suricata%20alert.signature_id%3D9000001%29%20OR%20%28index%3Dhids_wazuh%20rule.description%3D%22%2Aauthentication%2A%22%29%20%7C%20eval%20src%3Dcoalesce%28src_ip%2C%20%27data.srcip%27%29%20%7C%20bin%20_time%20span%3D10m%20%7C%20stats%20dc%28index%29%20as%20sources%20by%20src%2C%20_time%20%7C%20where%20sources%3E%3D2%20%7C%20timechart%20span%3D10m%20sum%28sources%29%20as%20correlated_hits&output_mode=json&exec_mode=oneshot&earliest_time=-$period&latest_time=now",
+              "body_type": "raw",
+              "body_content_type": "application/x-www-form-urlencoded"
+            },
+            "root_selector": "results",
+            "columns": [
+              {
+                "selector": "_time",
+                "text": "Time",
+                "type": "timestamp"
+              },
+              {
+                "selector": "count",
+                "text": "count",
+                "type": "number"
+              }
+            ],
+            "parser": "backend"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "fixed",
+              "fixedColor": "#8e44ad"
+            },
+            "custom": {
+              "drawStyle": "bars",
+              "fillOpacity": 40,
+              "pointSize": 5
+            },
+            "unit": "short"
+          },
+          "overrides": []
+        },
+        "options": {
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom"
+          },
+          "tooltip": {
+            "mode": "single"
+          }
+        }
+      },
+      {
+        "id": 1,
+        "title": "Total alerts (all sources)",
+        "type": "stat",
+        "description": "",
+        "gridPos": {
+          "x": 0,
+          "y": 8,
+          "w": 6,
+          "h": 4
+        },
+        "datasource": {
+          "uid": "splunk-rest",
+          "type": "yesoreyeram-infinity-datasource"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "uid": "splunk-rest",
+              "type": "yesoreyeram-infinity-datasource"
+            },
+            "type": "json",
+            "source": "url",
+            "format": "table",
+            "url": "https://{{ splunk_ip }}:8089/services/search/jobs",
+            "url_options": {
+              "method": "POST",
+              "data": "search=search %28index%3Dnids_suricata%20event_type%3Dalert%29%20OR%20%28index%3Dnids_zeek%20note%3D%2A%29%20OR%20%28index%3Dhids_wazuh%29%20%7C%20stats%20count&output_mode=json&exec_mode=oneshot&earliest_time=-$period&latest_time=now",
+              "body_type": "raw",
+              "body_content_type": "application/x-www-form-urlencoded"
+            },
+            "root_selector": "results"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {},
+          "overrides": []
+        },
+        "options": {}
+      },
+      {
+        "id": 2,
+        "title": "Distinct attacking source addresses",
+        "type": "stat",
+        "description": "",
+        "gridPos": {
+          "x": 6,
+          "y": 8,
+          "w": 6,
+          "h": 4
+        },
+        "datasource": {
+          "uid": "splunk-rest",
+          "type": "yesoreyeram-infinity-datasource"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "uid": "splunk-rest",
+              "type": "yesoreyeram-infinity-datasource"
+            },
+            "type": "json",
+            "source": "url",
+            "format": "table",
+            "url": "https://{{ splunk_ip }}:8089/services/search/jobs",
+            "url_options": {
+              "method": "POST",
+              "data": "search=search %28index%3Dnids_suricata%20event_type%3Dalert%29%20OR%20%28index%3Dhids_wazuh%29%20%7C%20eval%20src%3Dcoalesce%28src_ip%2C%20%27data.srcip%27%29%20%7C%20stats%20dc%28src%29%20as%20distinct_sources&output_mode=json&exec_mode=oneshot&earliest_time=-$period&latest_time=now",
+              "body_type": "raw",
+              "body_content_type": "application/x-www-form-urlencoded"
+            },
+            "root_selector": "results"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {},
+          "overrides": []
+        },
+        "options": {}
+      },
+      {
+        "id": 3,
+        "title": "Alerts over time by source",
+        "type": "timeseries",
+        "description": "",
+        "gridPos": {
+          "x": 12,
+          "y": 8,
+          "w": 12,
+          "h": 4
+        },
+        "datasource": {
+          "uid": "splunk-rest",
+          "type": "yesoreyeram-infinity-datasource"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "uid": "splunk-rest",
+              "type": "yesoreyeram-infinity-datasource"
+            },
+            "type": "json",
+            "source": "url",
+            "format": "table",
+            "url": "https://{{ splunk_ip }}:8089/services/search/jobs",
+            "url_options": {
+              "method": "POST",
+              "data": "search=search %28index%3Dnids_suricata%20event_type%3Dalert%29%20OR%20%28index%3Dnids_zeek%20note%3D%2A%29%20OR%20%28index%3Dhids_wazuh%29%20%7C%20timechart%20span%3D1m%20count&output_mode=json&exec_mode=oneshot&earliest_time=-$period&latest_time=now",
+              "body_type": "raw",
+              "body_content_type": "application/x-www-form-urlencoded"
+            },
+            "root_selector": "results",
+            "columns": [
+              {
+                "selector": "_time",
+                "text": "Time",
+                "type": "timestamp"
+              },
+              {
+                "selector": "count",
+                "text": "count",
+                "type": "number"
+              }
+            ],
+            "parser": "backend"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {},
+          "overrides": []
+        },
+        "options": {
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom"
+          }
+        }
+      },
+      {
+        "id": 4,
+        "title": "Top source addresses (all indexes)",
+        "type": "table",
+        "description": "",
+        "gridPos": {
+          "x": 0,
+          "y": 12,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "uid": "splunk-rest",
+          "type": "yesoreyeram-infinity-datasource"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "uid": "splunk-rest",
+              "type": "yesoreyeram-infinity-datasource"
+            },
+            "type": "json",
+            "source": "url",
+            "format": "table",
+            "url": "https://{{ splunk_ip }}:8089/services/search/jobs",
+            "url_options": {
+              "method": "POST",
+              "data": "search=search %28index%3Dnids_suricata%20event_type%3Dalert%29%20OR%20%28index%3Dhids_wazuh%29%20%7C%20eval%20src%3Dcoalesce%28src_ip%2C%20%27data.srcip%27%29%20%7C%20search%20src%3D%22$src_filter%22%20%7C%20stats%20count%20by%20src%20%7C%20sort%20-%20count%20%7C%20head%2015&output_mode=json&exec_mode=oneshot&earliest_time=-$period&latest_time=now",
+              "body_type": "raw",
+              "body_content_type": "application/x-www-form-urlencoded"
+            },
+            "root_selector": "results"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {},
+          "overrides": []
+        },
+        "options": {}
+      },
+      {
+        "id": 5,
+        "title": "Correlated scan -> brute force (S1 then S2, 10 min window)",
+        "type": "table",
+        "description": "",
+        "gridPos": {
+          "x": 12,
+          "y": 12,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "uid": "splunk-rest",
+          "type": "yesoreyeram-infinity-datasource"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "uid": "splunk-rest",
+              "type": "yesoreyeram-infinity-datasource"
+            },
+            "type": "json",
+            "source": "url",
+            "format": "table",
+            "url": "https://{{ splunk_ip }}:8089/services/search/jobs",
+            "url_options": {
+              "method": "POST",
+              "data": "search=search %28index%3Dnids_suricata%20alert.signature_id%3D9000001%29%20OR%20%28index%3Dhids_wazuh%20rule.description%3D%22%2Aauthentication%2A%22%29%20%7C%20eval%20src%3Dcoalesce%28src_ip%2C%20%27data.srcip%27%29%20%7C%20bin%20_time%20span%3D10m%20%7C%20stats%20dc%28index%29%20as%20sources%20values%28index%29%20as%20seen%20by%20src%2C%20_time%20%7C%20where%20sources%3E%3D2&output_mode=json&exec_mode=oneshot&earliest_time=-$period&latest_time=now",
+              "body_type": "raw",
+              "body_content_type": "application/x-www-form-urlencoded"
+            },
+            "root_selector": "results"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {},
+          "overrides": []
+        },
+        "options": {}
+      }
+    ],
+    "schemaVersion": 39,
+    "version": 1
+  },
+  "overwrite": true
+}

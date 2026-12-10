@@ -57,9 +57,16 @@
 - name: Weak lab account
   ansible.builtin.user:
     name: "{{ target_weak_user }}"
-    password: "{{ target_weak_password | password_hash('sha512', 'labsalt') }}"
     shell: /bin/bash
     create_home: true
+
+# Set on the host with chpasswd: hashing with the password_hash filter would
+# require the passlib Python package on the machine running Ansible.
+- name: Set the weak lab password (intentional, lab only)
+  ansible.builtin.shell:
+    cmd: set -o pipefail; echo "{{ target_weak_user }}:{{ target_weak_password }}" | chpasswd
+    executable: /bin/bash
+  changed_when: false
   no_log: true
 
 # Loaded before 50-cloud-init.conf (first value wins in sshd_config).

@@ -11,14 +11,13 @@ network:
       dhcp4-overrides:
         use-routes: false
         use-dns: false
-      receive-offload: false
       generic-receive-offload: false
       large-receive-offload: false
       tcp-segmentation-offload: false
       generic-segmentation-offload: false
-    lab-mgmt:
+    lab-attacker:
       match:
-        macaddress: "{{ gateway_mgmt_mac }}"
+        macaddress: "{{ gateway_att_mac }}"
       dhcp4: true
       dhcp4-overrides:
         use-routes: false

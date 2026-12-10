@@ -28,7 +28,10 @@ zeek_package: zeek-lts          # or "zeek" for the feature release
 zeek_repo_series: xUbuntu_24.04
 
 # --- Suricata --------------------------------------------------------------
-suricata_home_net: "{{ vpc_cidr }}"   # the attacker tunnel (10.99.0.0/24) is deliberately NOT home net
+# Monitored + management subnets only. The attacker subnet (and the optional
+# WireGuard range) are deliberately NOT home net: Emerging Threats rules match
+# traffic coming from $EXTERNAL_NET (= everything outside HOME_NET).
+suricata_home_net: "{{ monitored_subnet_cidr }},{{ mgmt_subnet_cidr }}"
 
 # --- Target (intentionally weak: this is the attack surface) ---------------
 target_weak_user: victim
@@ -49,3 +52,10 @@ splunk_grafana_user: svc_grafana
 grafana_admin_user: grafana_admin
 grafana_analyst_user: soc_analyst
 grafana_viewer_user: soc_viewer
+
+# --- Attacker VM -----------------------------------------------------------
+# Tools installed by the attacker role (all in the Ubuntu and Kali repositories).
+# Password list for the SSH brute-force scenario (Ubuntu has no "wordlists" package).
+attacker_wordlist_url: https://raw.githubusercontent.com/danielmiessler/SecLists/master/Passwords/Common-Credentials/xato-net-10-million-passwords-10000.txt
+attacker_wordlist_path: /usr/share/wordlists/top10000.txt
+attacker_packages: [nmap, hydra, nikto, sqlmap, hping3, curl, netcat-openbsd, dnsutils, tmux, jq]
