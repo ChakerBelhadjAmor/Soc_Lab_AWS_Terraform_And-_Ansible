@@ -86,6 +86,15 @@ locals {
     if var.egress_enabled && pair[0] != "attacker"
   }
   nat_rule_priority = { for idx, k in sort(keys(local.nat_rules)) : k => idx }
+
+  # Internet egress, scoped to the same ports as the NAT rules above (package
+  # installs only) - never a blanket allow-all-to-Internet.
+  internet_egress_rules = {
+    for pair in setproduct(local.roles, local.internet_ports) :
+    "${pair[0]}-${pair[1].proto}-${pair[1].port}" => { role = pair[0], p = pair[1] }
+    if var.egress_enabled
+  }
+  internet_egress_priority = { for idx, k in sort(keys(local.internet_egress_rules)) : k => idx }
 }
 
 resource "azurerm_network_security_group" "role" {
@@ -283,15 +292,34 @@ resource "azurerm_network_security_rule" "gateway_nat_in" {
   network_security_group_name = azurerm_network_security_group.role["gateway"].name
 }
 
-# Internet egress per role: an EXPLICIT allow or deny (not Azure's implicit
-# AllowInternetOutBound default), so the lockdown switch has real effect.
-resource "azurerm_network_security_rule" "internet_egress" {
-  for_each = { for idx, r in local.roles : r => idx }
+# Internet egress, scoped to the exact package-install ports (not Azure's
+# implicit, unscoped AllowInternetOutBound default): an explicit allow per
+# role/port when egress is enabled, and - always, regardless of
+# egress_enabled - an explicit deny-all-else-to-Internet below it, so nothing
+# wider ever reaches the internet from any role.
+resource "azurerm_network_security_rule" "internet_egress_allow" {
+  for_each = local.internet_egress_rules
 
-  name                        = "internet-egress"
-  priority                    = 3100 + each.value
+  name                        = "internet-egress-${each.key}"
+  priority                    = 3100 + local.internet_egress_priority[each.key]
   direction                   = "Outbound"
-  access                      = var.egress_enabled ? "Allow" : "Deny"
+  access                      = "Allow"
+  protocol                    = each.value.p.proto
+  source_port_range           = "*"
+  destination_port_range      = each.value.p.port
+  source_address_prefix       = "*"
+  destination_address_prefix  = "Internet"
+  resource_group_name         = azurerm_resource_group.lab.name
+  network_security_group_name = azurerm_network_security_group.role[each.value.role].name
+}
+
+resource "azurerm_network_security_rule" "internet_egress_deny" {
+  for_each = toset(local.roles)
+
+  name                        = "internet-egress-deny"
+  priority                    = 3190
+  direction                   = "Outbound"
+  access                      = "Deny"
   protocol                    = "*"
   source_port_range           = "*"
   destination_port_range      = "*"
